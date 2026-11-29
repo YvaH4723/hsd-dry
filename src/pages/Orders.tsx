@@ -149,6 +149,38 @@ export default function Orders({ member }: { member: Member }) {
     await loadLines();
   }
 
+  // Bấm xuất nhầm / đơn chưa xong: đưa cả đợt về Danh sách đặt để sửa tiếp. Món đã có dòng nháp mới thì giữ dòng nháp đó.
+  async function undoExport(ls: Line[]) {
+    if (!await ask({ title: 'Đưa đợt này về danh sách đặt?', body: `${ls.length} món quay lại "Danh sách đặt" để sửa tiếp rồi xuất lại. Dùng khi lỡ bấm xuất hoặc đơn chưa hoàn chỉnh.`, ok: 'Đưa về danh sách' })) return;
+    setBusy(true);
+    let kept = 0;
+    try {
+      for (const l of ls) {
+        const { error } = await supabase.from('order_lines').update({ status: 'draft', ordered_at: null, stock_at_order: null, vendor_id: l.products.vendor_id }).eq('id', l.id).eq('status', 'ordered');
+        if (error?.code === '23505') kept++; else if (error) throw error;
+      }
+      await loadLines();
+      setMsg({ text: `Đã đưa ${ls.length - kept} món về danh sách đặt.` + (kept ? ` ${kept} món đã có trong danh sách mới nên giữ nguyên.` : ''), tone: 'ok' });
+    } catch (e) { setMsg({ text: errText(e), tone: 'bad' }); }
+    setBusy(false);
+  }
+  // Đặt lại: chép các món của một đợt cũ vào Danh sách đặt (cùng số lượng, ghi chú). Món đang có trong danh sách thì bỏ qua.
+  async function reorder(ls: Line[]) {
+    setBusy(true);
+    let n = 0, skip = 0;
+    try {
+      for (const l of ls) {
+        if (draftOf(l.product_id)) { skip++; continue; }
+        const { error } = await supabase.from('order_lines').insert({ store_id: store, product_id: l.product_id, vendor_id: l.products.vendor_id, qty: l.qty, note: l.note });
+        if (error?.code === '23505') skip++; else if (error) throw error; else n++;
+      }
+      await loadLines();
+      setMsg({ text: `Đã chép ${n} món vào danh sách đặt, sửa số lượng rồi xuất file.` + (skip ? ` ${skip} món đã có sẵn trong danh sách.` : ''), tone: 'ok' });
+      scrollTo(0, 0);
+    } catch (e) { setMsg({ text: errText(e), tone: 'bad' }); }
+    setBusy(false);
+  }
+
   // Xuất file một NCC. again: xuất lại một đợt đã đặt (không đổi trạng thái).
   async function exportVendor(key: string, ls: Line[], again: boolean) {
     const { name, code } = vInfo(key, ls);
@@ -257,7 +289,7 @@ export default function Orders({ member }: { member: Member }) {
   };
   const drafts = group((lines ?? []).filter(l => l.status === 'draft'), vkey);
   const ordered = group((lines ?? []).filter(l => l.status === 'ordered'), l => `${vkey(l)}|${iso(new Date(l.ordered_at!))}`);
-  const received = (lines ?? []).filter(l => l.status === 'received');
+  const received = group((lines ?? []).filter(l => l.status === 'received'), l => `${vkey(l)}|${iso(new Date(l.received_at!))}`);
   const nDraft = drafts.reduce((s, [, ls]) => s + ls.length, 0);
 
   return (
@@ -340,7 +372,11 @@ export default function Orders({ member }: { member: Member }) {
               <Icon name="truck" size={20} />
               <div className="grow"><div className="lot-name">{v.name}</div>
                 <div className={`note ${late ? 'warn' : ''}`}>Đặt ngày {day(when)} · {ls.length} món{late ? ` · đã ${ago(when)} ngày chưa về` : ''}</div></div>
+            </div>
+            <div className="actions">
               <button className="sm" disabled={busy} onClick={() => exportVendor(k.split('|')[0], ls, true)}><Icon name="download" size={16} />Xuất lại</button>
+              {write && <button className="sm" disabled={busy} onClick={() => undoExport(ls)}>Đưa về danh sách</button>}
+              {write && <button className="sm" disabled={busy} onClick={() => reorder(ls)}>Đặt lại</button>}
             </div>
             <div className="list">
               {[...ls].sort(byName).map(l => (
@@ -359,7 +395,28 @@ export default function Orders({ member }: { member: Member }) {
           </section>
         );
       })}
-      {received.length > 0 && <p className="note">{received.length} món đã về trong 7 ngày qua (tự nhận khi nhập file tồn thấy tồn tăng, hoặc bấm Đã nhận).</p>}
+      {received.length > 0 && <div className="sec"><h2>Hàng đã về (7 ngày)</h2><span className="cnt">{received.reduce((s, [, ls]) => s + ls.length, 0)} món</span></div>}
+      {received.length > 0 && <p className="note">Tự nhận khi nhập file tồn thấy tồn tăng, hoặc khi bấm Đã nhận. Bấm Đặt lại để chép các món vào danh sách đặt mới.</p>}
+      {received.map(([k, ls]) => {
+        const v = vInfo(k.split('|')[0], ls);
+        return (
+          <section className="panel" key={k}>
+            <div className="row">
+              <Icon name="truck" size={20} />
+              <div className="grow"><div className="lot-name">{v.name}</div><div className="note">Về ngày {day(ls[0].received_at!)} · {ls.length} món</div></div>
+              {write && <button className="sm" disabled={busy} onClick={() => reorder(ls)}>Đặt lại</button>}
+            </div>
+            <div className="list">
+              {[...ls].sort(byName).map(l => (
+                <div className="li li-body hrow" key={l.id}>
+                  <div className="lot-top"><span className="lot-name">{pname(l.products)}</span><span className="lot-qty num">Đã đặt {l.qty}</span></div>
+                  <div className="note num">{[l.products.ax_code, `tồn nay ${Number(l.products.stock_qty) || 0}`].filter(Boolean).join(' · ')}</div>
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      })}
     </>
   );
 }
