@@ -63,16 +63,14 @@ export default function AddBatch({ member, initial }: { member: Member; initial?
     try {
       const p = await findByCode(store, code);
       if (n !== seq.current) return;
-      setMsg(null);
-      if (p) return choose(p);
-      setProduct(null);
-      setPriceHit(null);
-      if (/^\d{6,14}$/.test(code)) {                                                     // mã vạch lạ: gắn vào sản phẩm
-        setUnknown(code); setQ(''); setHits(null);
+      if (p) { setMsg(null); return choose(p); }
+      if (/^\d{6,14}$/.test(code)) {                                                     // mã vạch lạ: tra giá trước rồi mới hiện (không giật)
         const x = await priceByCode(store, code).catch(() => null);
-        if (n === seq.current) setPriceHit(x);
+        if (n !== seq.current) return;
+        setMsg(null); setProduct(null); setPriceHit(x); setUnknown(code); setQ(''); setHits(null);
         return;
       }
+      setMsg(null); setProduct(null); setPriceHit(null);
       setUnknown(''); setQ(code); search(code);                                            // gõ tên / một phần mã AX
     } catch (e: any) { if (n === seq.current) setMsg({ text: e.message, tone: 'bad' }); }
   }

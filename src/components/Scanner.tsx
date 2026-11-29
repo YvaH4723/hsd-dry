@@ -118,6 +118,8 @@ export default function Scanner({ onCode, auto = false }: { onCode: (code: strin
   async function photo(f?: File) {
     if (!f) return;
     try {
+      setMsg('Đang đọc ảnh…');
+      await new Promise(r => setTimeout(r, 30));   // cho chữ kịp hiện trước khi quét (chạy trên luồng chính)
       const bmp = await createImageBitmap(f, { resizeWidth: 1600, resizeQuality: 'high' }).catch(() => createImageBitmap(f));   // ảnh 12MP làm máy cũ treo
       let code: string | null = null;
       try { code = (await (await getDetector()).detect(bmp).catch(() => []))[0]?.rawValue ?? scanImage(bmp, bmp.width, bmp.height, false); }

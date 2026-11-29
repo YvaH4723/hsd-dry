@@ -37,7 +37,7 @@ export interface PriceItem { ax_code: string; name: string; name_vi: string | nu
 const PRICE_COLS = 'ax_code,name,name_vi,price,unit,category';
 export async function priceByCode(store: string, code: string): Promise<PriceItem | null> {
   const c = code.trim();
-  const q = supabase.from('price_items').select(PRICE_COLS).eq('store_id', store);
+  const q = supabase.from('price_items').select(PRICE_COLS).eq('store_id', store).order('ax_code').abortSignal(AbortSignal.timeout(8000));
   const r = /^\d{6,14}$/.test(c) ? await q.overlaps('codes', codeVariants(c)).limit(1) : await q.ilike('ax_code', c.replace(/[%_*,()]/g, '')).limit(1);
   return (ok(r) as PriceItem[] | null)?.[0] ?? null;
 }
@@ -47,8 +47,10 @@ export async function priceSearch(store: string, q: string, limit = 20): Promise
   if (/^\d{6,14}$/.test(s)) { const p = await priceByCode(store, s); return p ? [p] : []; }
   const byName = words.map(w => `name_search.ilike.*${w}*`).join(',');
   const accented = unaccent(s) !== s.toLowerCase();
-  const r = await supabase.from('price_items').select(PRICE_COLS).eq('store_id', store).or(`and(${byName}),ax_code.ilike.${words[0]}*`).order('name').limit(accented ? 300 : limit);
-  return byAccent((ok(r) as PriceItem[] | null) ?? [], s).slice(0, limit);
+  const r = await supabase.from('price_items').select(PRICE_COLS).eq('store_id', store).or(`and(${byName}),ax_code.ilike.${words[0]}*`).order('name')
+    .limit(accented ? 1000 : limit).abortSignal(AbortSignal.timeout(8000));
+  const list = (ok(r) as PriceItem[] | null) ?? [], hit = byAccent(list, s);
+  return (accented && hit === list ? [] : hit).slice(0, limit);   // gõ có dấu mà không món nào đúng dấu: đừng trả cả danh sách không liên quan
 }
 
 // Mọi sản phẩm có mã vạch khớp (mã 12/13 số), mỗi sản phẩm một lần.

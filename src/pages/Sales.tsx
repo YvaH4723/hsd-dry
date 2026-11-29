@@ -7,10 +7,10 @@ import Icon from '../components/Icon.tsx';
 
 interface Row { product_id: string; ax_code: string | null; name: string; name_vi: string | null; vendor: string | null; stock: number | null; sold: number; span: number }
 type Tab = 'top' | 'low' | 'slow';
-const COVER = 7;
-const SHOW = 200;
+const COVER = 7;                     // tồn đủ dưới 7 ngày bán = cần đặt
+const SHOW = 200;                    // iPhone: hiện tối đa 200 dòng, còn lại xuất Excel
 const MIN_SPAN = 3;                  // dưới 3 ngày số liệu thì chưa xếp hạng (2 mốc cách 1 ngày dễ ra tốc độ ảo)
-const vnDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });                    // iPhone: hiện tối đa 200 dòng, còn lại xuất Excel                     // tồn đủ dưới 7 ngày bán = cần đặt
+const vnDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
 const fmt = (n: number) => n >= 10 ? Math.round(n).toLocaleString('vi-VN') : n.toLocaleString('vi-VN', { maximumFractionDigits: 1 });
 const rate = (r: Row) => r.span > 0 ? r.sold / r.span : 0;
 const cover = (r: Row) => rate(r) > 0 ? Math.max(0, r.stock ?? 0) / rate(r) : Infinity;

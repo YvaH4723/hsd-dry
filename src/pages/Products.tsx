@@ -29,6 +29,7 @@ export default function Products({ member, onAdd, rev }: { member: Member; onAdd
   const [scanPrice, setScanPrice] = useState<PriceItem | null>(null);
   const [px, setPx] = useState<PriceItem[]>([]);    // món ngoài quầy Dry khớp tìm kiếm (chỉ tra giá)
   const scanOn = useRef(false); scanOn.current = scan;
+  const scanSeq = useRef(0);
   const [ncTb, setNcTb] = useState(false);
   const [ncQ, setNcQ] = useState('');
   const [all, setAll] = useState<Product[] | null>(null);       // toàn bộ sản phẩm của NCC đang chọn
@@ -55,7 +56,8 @@ export default function Products({ member, onAdd, rev }: { member: Member; onAdd
 
   useEffect(() => {
     const s = q.trim();
-    if (s.length < 2) { setRows(null); setPx([]); if (!vendor) setErr(''); return; }
+    setPx([]);
+    if (s.length < 2) { setRows(null); if (!vendor) setErr(''); return; }
     let live = true;
     const t = setTimeout(async () => {
       const res = /^\d{6,14}$/.test(s) ? await searchByCode(store, s) : await searchProducts(store, s, 50, vendor?.id);
@@ -85,15 +87,18 @@ export default function Products({ member, onAdd, rev }: { member: Member; onAdd
   );
 
   async function onScan(code: string) {
-    setScanMsg('Đang tìm ' + code + '…');
+    const n = ++scanSeq.current;                   // quét liên tiếp: chỉ nhận kết quả của lần quét cuối
+    setScanMsg('Đang tìm ' + code + '…'); setScanPrice(null);
     try {
       const p = await findByCode(store, code);
-      if (!scanOn.current) return;                 // đã bấm Đóng quét trong lúc tìm
+      if (!scanOn.current || n !== scanSeq.current) return;   // đã bấm Đóng quét / đã quét món khác
       if (p) { setScan(false); setScanMsg(''); setScanPrice(null); setOpen(p); scrollTo(0, 0); return; }
-      const x = await priceByCode(store, code).catch(() => null);
-      if (!scanOn.current) return;
+      let x: PriceItem | null = null, net = false;
+      try { x = await priceByCode(store, code); } catch { net = true; }
+      if (!scanOn.current || n !== scanSeq.current) return;
       setScanPrice(x);
-      setScanMsg(x ? '' : `Chưa có mã ${code} trong danh mục. Quét món khác, hoặc gắn mã ở Chưa có mã vạch.`);
+      setScanMsg(x ? '' : net ? `Chưa có mã ${code} trong danh mục quầy Dry. Không tra được bảng giá (mất mạng hoặc mạng chậm).`
+        : `Chưa có mã ${code} trong danh mục. Quét món khác, hoặc gắn mã ở Chưa có mã vạch.`);
     } catch (e) { setScanMsg((e as Error).message); }
   }
 

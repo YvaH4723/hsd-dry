@@ -247,14 +247,14 @@ function MasterImport({ store }: { store: string }) {
     setBusy(true); setMsg('Đang đọc file (file lớn, có thể mất 1–2 phút)…'); setTodo(null); setPrices(null);
     try {
       const rows = await readRows(f, 'Product ID', 'Master Data of Product');
-      const vi = masterVi(rows);
-      setPrices(masterPrices(rows));
+      const vi = masterVi(rows), pr = masterPrices(rows);
+      setPrices(pr);
       if (!vi.size) throw new Error('Không thấy cột "Product Name Vi Price Tag". Có đúng file Master Data of Product không?');
       const empty = await fetchAll<{ ax_code: string }>((a, b) => supabase.from('products').select('ax_code').eq('store_id', store)
         .is('deleted_at', null).or('name_vi.is.null,name_vi.eq.').not('ax_code', 'is', null).order('id').range(a, b));
       const t = empty.map(p => String(p.ax_code).trim().toUpperCase()).filter(ax => vi.has(ax)).map(ax => ({ ax, vi: vi.get(ax)! }));
       setTodo(t);
-      setMsg(`${empty.length} sản phẩm đang trống tên Việt, file có tên cho ${t.length}. Tra giá: ${masterPrices(rows).length.toLocaleString('vi-VN')} món (trừ hàng tươi).`);
+      setMsg(`${empty.length} sản phẩm đang trống tên Việt, file có tên cho ${t.length}. Tra giá: ${pr.length.toLocaleString('vi-VN')} món (trừ hàng tươi).`);
     } catch (e: any) { setMsg('Lỗi: ' + e.message); }
     setBusy(false);
   }
@@ -281,10 +281,13 @@ function MasterImport({ store }: { store: string }) {
         if (error) throw error;
         k += c.length;
       }
-      const del = await supabase.from('price_items').delete().eq('store_id', store).lt('updated_at', at);
-      if (del.error) throw del.error;
+      // File thiếu hẳn (đổi tên cột giá, giá dạng chữ, file đã lọc/bị cắt): không xóa món cũ, chỉ ghi đè món có trong file.
+      const had = (await supabase.from('price_items').select('ax_code', { count: 'exact', head: true }).eq('store_id', store)).count ?? 0;
+      const prune = k >= had * 0.8;
+      if (prune) { const del = await supabase.from('price_items').delete().eq('store_id', store).lt('updated_at', at); if (del.error) throw del.error; }
       await supabase.from('import_runs').insert({ store_id: store, kind: 'master_price', updated: k });
-      setMsg(`Xong: điền tên Việt cho ${n} sản phẩm, cập nhật giá ${k.toLocaleString('vi-VN')} món để tra giá.`);
+      setMsg(`Xong: điền tên Việt cho ${n} sản phẩm, cập nhật giá ${k.toLocaleString('vi-VN')} món để tra giá.`
+        + (prune ? '' : ` Cảnh báo: file có ít món hơn hẳn bảng giá hiện có (${had.toLocaleString('vi-VN')}) nên KHÔNG xóa món cũ. Kiểm lại file có đủ không.`));
       setTodo(null); setPrices(null);
       refreshSnapshot(store);
     } catch (e: any) { setMsg('Lỗi khi ghi (chọn lại file để làm tiếp): ' + e.message); }

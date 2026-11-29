@@ -95,6 +95,8 @@ export function gridRow(px: ArrayLike<number>): string | null {
       if (!dark[i] || dark[i + 1] || dark[i + 2] || dark[i + 3]) continue;
       const r = i + 1, m0 = (r - l) / 95;
       if (m0 < 1.5 || bars < 12 || maxGap > 5 * m0) continue;
+      // Mọi cặp lệch đọc ra được phải cùng một mã: mã sai có tính hệ thống (dòng nào cũng sai giống nhau) nên ≥2 dòng trùng không chặn được.
+      let found: string | null = null, clash = false;
       for (const dl of OFF) for (const dr of OFF) {
         const x0 = l - dl * m0, m = (r + dr * m0 - x0) / 95;
         for (let k = 0; k < 95; k++) v[k] = at(x0 + (k + 0.5) * m);
@@ -104,15 +106,16 @@ export function gridRow(px: ArrayLike<number>): string | null {
           bits += v[k] < t / 7 ? '1' : '0';
         }
         const c = decodeBits(bits);
-        if (c) return c;
+        if (c) { if (found && found !== c) clash = true; found = c; }
       }
+      if (found && !clash) return found;
     }
   }
   return null;
 }
 
 // Quét nhiều dòng ngang và dọc của ảnh xám (w×h), cả hai chiều đọc.
-export function scanGray(g: Uint8Array, w: number, h: number, deep = false): string | null {
+export function scanGray(g: Uint8Array, w: number, h: number, deep = false, until = Infinity): string | null {
   const seen = new Map<string, number>();
   const ok = (code: string | null) => !!code && seen.set(code, (seen.get(code) ?? 0) + 1).get(code)! >= 2;
   const hit = (px: ArrayLike<number>) => {
@@ -125,6 +128,7 @@ export function scanGray(g: Uint8Array, w: number, h: number, deep = false): str
   // Ảnh chụp kỹ: dòng là trung bình ~13 dòng liền nhau (dọc theo vạch) để bớt nhiễu mực in.
   const N = deep ? 96 : 24, R = deep ? Math.max(2, Math.round(Math.min(w, h) / 250)) : 0;
   for (let k = 1; k < N; k++) {
+    if (performance.now() > until) return null;   // ảnh chụp kỹ: quá giờ thì thôi (máy yếu + ảnh sọc có thể mất hàng chục giây)
     const y = Math.floor(h * k / N), x = Math.floor(w * k / N);
     const row = new Float32Array(w), col = new Float32Array(h);
     for (let d = -R; d <= R; d++) {
@@ -150,5 +154,5 @@ export function scanImage(src: CanvasImageSource, W: number, H: number, crop = t
   cx.drawImage(src, (W - sw) / 2, (H - sh) / 2, sw, sh, 0, 0, w, h);
   const d = cx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
   for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
-  return scanGray(g, w, h, !crop);   // ảnh chụp (không cắt khung): quét kỹ
+  return scanGray(g, w, h, !crop, crop ? Infinity : performance.now() + 2000);   // ảnh chụp (không cắt khung): quét kỹ
 }
