@@ -308,9 +308,9 @@ details.more > :not(summary) + * { margin-top: 10px; }
 .trow[aria-expanded="true"] { background: var(--surface-2); }
 .kdot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--mute); }
 .kdot.bad { background: var(--bad); } .kdot.ret { background: var(--ret); } .kdot.disc { background: var(--disc); } .kdot.pick { background: var(--pick); }
-.trow-txt { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.trow-txt { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
 .trow-name { font-size: 15.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.trow-meta { font-size: 13px; font-weight: 550; font-variant-numeric: tabular-nums; }
+.trow-meta { white-space: normal; font-size: 13px; font-weight: 550; font-variant-numeric: tabular-nums; }
 .trow-meta .mute { font-weight: 400; }
 .trow[aria-expanded="true"] .trow-name { white-space: normal; }
 .trow-qty { flex: none; font-size: 14px; font-weight: 650; color: var(--ink-2); }
