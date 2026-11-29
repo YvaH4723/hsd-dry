@@ -103,8 +103,11 @@ export default function AddBatch({ member, initial }: { member: Member; initial?
   const sh = shelves.find(s => s.id === shelf);
   useEffect(() => { if (shelf && shelves.length && !sh) setShelf(''); }, [shelves, shelf]);   // kệ đã lưu không còn (bị xóa / tài khoản khác)
   // Chỉ cộng vào lô còn trên kệ: lô đã báo trả / dán giảm giá xử lý riêng, cộng vào sẽ mất dấu hộp mới.
-  const same = existing?.find(l => l.status === 'on_shelf' && l.expiry_note !== 'action_date' && l.expiry_date === date.exp && !!l.no_return === noRet);
+  // Mọi lô còn xử lý cùng HSD đều nhắc (kể cả khác cờ không đổi trả / đã báo trả): hay gặp khi 2 người cùng nhập một lô.
+  const dups = existing?.filter(l => l.expiry_note !== 'action_date' && l.expiry_date === date.exp) ?? [];
+  const same = dups.find(l => l.status === 'on_shelf' && !!l.no_return === noRet);
   const canMerge = same && (same.shelf_id ?? '') === shelf;
+  const dupText = (l: LotRow) => `SL ${l.qty} · ${l.shelves?.name ?? 'chưa gắn kệ'}${l.status === 'discounted' ? ' · đã dán giảm giá' : l.status === 'return_notified' ? ' · đã báo trả' : ''}${l.no_return ? ' · không đổi trả' : ''}${whoLine(l, names) ? ' · ' + whoLine(l, names) : ''}`;
 
   function reset(text: string) {
     setProduct(null); setQty('1'); setDate(NO_DATE); setDateKey(k => k + 1); setNoRet(false);
@@ -114,6 +117,8 @@ export default function AddBatch({ member, initial }: { member: Member; initial?
     if (!product || !date.exp) return;
     const d = daysLeft(date.exp);
     if ((d < 0 || d > 5 * 365) && !await ask({ title: `HSD ${fmt(date.exp)} ${d < 0 ? `đã quá ${-d} ngày` : 'xa hơn 5 năm'}`, body: 'Có gõ nhầm năm không? Kiểm tra lại ngày in trên bao bì.', ok: 'Vẫn lưu' })) return;
+    if (dups.length && !await ask({ title: `Đã có ${dups.length} lô HSD ${fmt(date.exp)}`,
+      body: dups.map(dupText).join('\n') + '\nCó thể người khác đã nhập lô này rồi. Kiểm tra lại trên kệ trước khi lưu thêm.', ok: 'Vẫn lưu lô mới' })) return;
     setBusy(true);
     try {
       const row = { product_id: product.id, shelf_id: shelf || null, qty: n, expiry_date: date.exp, mfg_date: date.mfg, no_return: noRet };
@@ -198,10 +203,10 @@ export default function AddBatch({ member, initial }: { member: Member; initial?
 
       <div className="savebar">
         {product && date.exp && terms && <ActionLine a={actionFor({ expiry_date: date.exp, expiry_note: null, no_return: noRet, mfg_date: date.mfg }, product, terms)} status="on_shelf" />}
-        {same && (
+        {dups.length > 0 && (
           <p className="note warn">
-            Đã có lô cùng HSD {sh?.id === same.shelf_id ? 'trên kệ này' : same.shelves ? 'trên ' + same.shelves.name : 'chưa gắn kệ'} (SL {same.qty}).
-            {canMerge ? ' Cộng vào lô đó cho gọn.' : ''}
+            Đã có lô cùng HSD: {dups.map(dupText).join('; ')}. Kiểm tra lại, có thể đã có người nhập.
+            {canMerge ? ' Nếu đúng hàng mới về thì cộng vào lô đó cho gọn.' : ''}
           </p>
         )}
         {canMerge ? (

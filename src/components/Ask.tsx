@@ -24,7 +24,7 @@ export function AskHost() {
     <div className="sheet-bg" onClick={e => e.target === e.currentTarget && close(false)}>
       <div className="sheet" role="alertdialog" aria-modal="true" aria-labelledby="ask-t" aria-describedby={q.body ? 'ask-b' : undefined}>
         <h2 id="ask-t">{q.title}</h2>
-        {q.body && <p id="ask-b">{q.body}</p>}
+        {q.body && <p id="ask-b" style={{ whiteSpace: 'pre-line' }}>{q.body}</p>}
         <div className="sheet-btns">
           <button ref={okRef} className={q.danger ? 'danger-solid' : 'pri'} onClick={() => close(true)}>{q.ok}</button>
           <button onClick={() => close(false)}>Hủy</button>
