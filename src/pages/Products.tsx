@@ -178,7 +178,7 @@ function Catalog({ ps, inStock, setInStock, more, setMore, openP }: { ps: Produc
 }
 
 // Chọn NCC: gõ tên hoặc mã NCC để lọc.
-function VendorPicker({ store, pick, back }: { store: string; pick: (v: Vendor) => void; back: () => void }) {
+export function VendorPicker({ store, pick, back }: { store: string; pick: (v: Vendor) => void; back: () => void }) {
   const [vs, setVs] = useState<Vendor[] | null>(null);
   const [q, setQ] = useState('');
   const [err, setErr] = useState('');

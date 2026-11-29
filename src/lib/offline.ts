@@ -130,6 +130,8 @@ export async function localNoCode(): Promise<Product[]> {
   if (!products.length) throw new Error(NO_SNAPSHOT);
   return products.filter(p => !p.barcodes?.length && (selling(p) || /^TB\b/.test(p.category ?? '')));
 }
+// Hàng đang bán trong bản lưu trên máy (gợi ý NCC cần đặt). Chưa có bản lưu thì rỗng.
+export const localSelling = async () => (await local()).products.filter(selling);
 // Mọi sản phẩm đang bán (danh sách mặc định của trang Sản phẩm), xếp theo tên.
 export async function localActive(): Promise<Product[]> {
   const { products } = await local();

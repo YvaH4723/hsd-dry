@@ -228,6 +228,19 @@ const [cadPath, conPath] = process.argv.slice(2);
     ]);
     assert.deepEqual(mp.map(x => [x.ax_code, x.price, x.unit, x.category]), [['F200602', 60000, null, 'SWEET GROCERY'], ['F4', 900, 'G', 'SWEET GROCERY']]);
     assert.ok(mp[1].codes.includes('0036000291452'));
+    const { classify, vendorHints } = await import('../src/lib/order.ts');
+    const c = (stock: number | null, sold?: number, span?: number) => classify(stock, sold == null ? undefined : { sold, span: span! }, 14);
+    assert.deepEqual(c(0, 28, 14), { stock: 0, rate: 2, days: 0, tag: 'out', suggest: 28 });            // hết hàng: đủ 14 ngày × 2/ngày
+    assert.deepEqual(c(null, 5, 2), { stock: 0, rate: null, days: 0, tag: 'out', suggest: null });       // hết, chưa đủ số liệu để gợi ý
+    assert.equal(c(10, 28, 14).tag, 'low'); assert.equal(c(10, 28, 14).suggest, 18);                    // 2/ngày, tồn đủ 5 ngày
+    assert.equal(c(40, 28, 14).tag, 'fast'); assert.equal(c(40, 28, 14).suggest, 0);                    // bán chạy nhưng còn đủ hàng
+    assert.equal(c(30, 0, 14).tag, 'slow'); assert.equal(c(30, 0, 14).suggest, 0);
+    assert.equal(c(30, 3, 2).tag, 'new');                                                              // 2 ngày số liệu: chưa xếp loại
+    assert.equal(c(5, 7, 14).suggest, 2);                                                              // 0,5/ngày × 14 − 5
+    assert.equal(c(5).tag, null);                                                                      // không có số bán
+    const vh = vendorHints([{ id: 'a', vendor_id: 'V', stock_qty: 0 }, { id: 'b', vendor_id: 'V', stock_qty: 10 }, { id: 'c', vendor_id: 'W', stock_qty: 40 }, { id: 'd', vendor_id: null, stock_qty: 0 }],
+      new Map([['a', { sold: 5, span: 10 }], ['b', { sold: 28, span: 14 }], ['c', { sold: 28, span: 14 }], ['d', { sold: 9, span: 9 }]]), 14);
+    assert.deepEqual(vh, [{ vendorId: 'V', out: 1, low: 1, fast: 0 }, { vendorId: 'W', out: 0, low: 0, fast: 1 }]);
     console.log('accent ok');
   } }
 
