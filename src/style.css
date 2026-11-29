@@ -310,7 +310,7 @@ details.more > :not(summary) + * { margin-top: 10px; }
 .kdot.bad { background: var(--bad); } .kdot.ret { background: var(--ret); } .kdot.disc { background: var(--disc); } .kdot.pick { background: var(--pick); }
 .trow-txt { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .trow-name { font-size: 15.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.trow-meta { font-size: 13px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.trow-meta { font-size: 13px; font-weight: 550; font-variant-numeric: tabular-nums; }
 .trow-meta .mute { font-weight: 400; }
 .trow[aria-expanded="true"] .trow-name { white-space: normal; }
 .trow-qty { flex: none; font-size: 14px; font-weight: 650; color: var(--ink-2); }
