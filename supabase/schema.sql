@@ -1,3 +1,7 @@
+-- ⚠️ ĐÂY LÀ LƯỢC ĐỒ BAN ĐẦU, KHÔNG PHẢI TRẠNG THÁI HIỆN TẠI.
+-- Cơ sở dữ liệu thật = file này + các migration 001…033 chạy theo thứ tự (nhiều quyền, hàm đã đổi sau đó).
+-- Bản tóm tắt quyền (RLS) hiện tại ở CUỐI file, xuất từ cơ sở dữ liệu thật ngày 29/11/2026. Đánh giá quyền thì đọc phần đó.
+
 -- HSD Dry: cấu trúc dữ liệu Supabase (Postgres). Chạy toàn bộ file trong SQL Editor, một lần.
 -- Quy ước: mọi bảng có updated_at (tự cập nhật) và deleted_at (xóa mềm) để các máy đồng bộ.
 
@@ -217,3 +221,25 @@ end $$;
 --   with s as (insert into stores(name) values ('An Nam Gourmet HN Central (Tiến Bộ Plaza)') returning id)
 --   insert into members(user_id, store_id, name, email, role, can_write, can_delete)
 --   select u.id, s.id, 'YvaH', u.email, 'admin', true, true from s, auth.users u where u.email = 'EMAIL';
+
+-- ===================== QUYỀN HIỆN TẠI (xuất từ cơ sở dữ liệu thật, 29/11/2026) =====================
+-- is_member: thành viên cửa hàng · can_write: admin hoặc nhân viên có quyền Ghi · can_delete: admin hoặc nhân viên có quyền Xóa · is_admin: quản trị
+-- Bảng          Đọc         Thêm        Sửa         Xóa cứng
+-- products      is_member   is_admin    is_admin    —   (xóa mềm deleted_at: trigger guard_soft_delete đòi can_delete)
+-- vendors       is_member   is_admin    is_admin    —
+-- terms         is_member   is_admin    is_admin    —
+-- barcodes      is_member   can_write   —           is_admin   (nhân viên được gắn mã vạch)
+-- batches       is_member   can_write   can_write   —   (xóa mềm/khôi phục lô: trigger đòi can_delete; cộng SL qua add_qty)
+-- shelves       is_member   can_write   can_write   —
+-- labels        is_member   can_write   can_write   can_write
+-- zones         is_member   is_admin    is_admin    is_admin
+-- members       is_member   is_admin    is_admin    is_admin   (trigger guard_last_admin: không bỏ được quản trị viên cuối)
+-- stores        is_member   —           is_admin    —
+-- audit_log     is_member   can_write và user_id = người gửi   —   —
+-- import_runs   is_member   is_admin    —           —
+-- stock_history is_member   is_admin    is_admin    is_admin
+-- price_items   is_member   is_admin    is_admin    is_admin   (anon bị thu quyền)
+-- push_subs     chỉ chủ máy (user_id = auth.uid())
+-- push_secret, applied_ops: bật RLS, không policy (chỉ hàm security definer dùng)
+-- Hàm security definer gọi từ app: add_member, pending_users (kiểm is_admin bên trong), add_qty (kiểm can_write), sales_report (kiểm is_member),
+-- push_export / push_remove (đòi token bí mật). Hàm invoker (chịu RLS): set_stock, clear_stock, stock_history_set, fill_name_vi, server_now.

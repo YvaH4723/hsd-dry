@@ -57,7 +57,7 @@ export function ProductRow({ p, onClick }: { p: Product; onClick: () => void }) 
           <div className="lot-name">{pname(p)}</div>
           {p.name_vi && <div className="note">{p.name}</div>}
           <div className="note num">{[p.ax_code, p.brand, money(p.price)].filter(Boolean).join(' · ')}</div>
-          <div className="note">NCC: {vendorText(p)}{!p.active && <span className="warn"> · không có trong Cadencia</span>}</div>
+          <div className="note">NCC: {vendorText(p)}{!p.active && <span className="warn"> · không có trong Cadencia{Number(p.stock_qty) > 0 ? ', vẫn còn tồn' : ''}</span>}</div>
         </div>
         {(p.stock_qty != null || p.active) && <StockBadge p={p} />}
         <Icon name="chev" size={18} />

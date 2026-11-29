@@ -12,7 +12,7 @@ self.addEventListener('fetch', e => {
   const page = u.origin + u.pathname === APP || u.origin + u.pathname === APP + 'index.html';
   // Trang app (mở app, hoặc app tự hỏi "có bản mới không"): luôn hỏi mạng trước, mất mạng mới dùng bản đã lưu.
   if (r.mode === 'navigate' || page) {
-    if (!page) return;                                                  // trang thử quét: đi thẳng ra mạng
+    if (!page) return;                                                  // trang khác cùng thư mục: đi thẳng ra mạng
     e.respondWith(fetch(r).then(res => { if (res.ok) { const cp = res.clone(); caches.open(CACHE).then(c => c.put(APP, cp)); } return res; })
       .catch(() => caches.match(APP)));
     return;

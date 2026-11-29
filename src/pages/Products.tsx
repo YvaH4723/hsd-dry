@@ -7,7 +7,7 @@ import BatchList from '../components/BatchList.tsx';
 import Icon from '../components/Icon.tsx';
 import Scanner from '../components/Scanner.tsx';
 import { LotsLoading } from '../components/Lot.tsx';
-import { localActive, localNoCode, useSync } from '../lib/offline.ts';
+import { localActive, localNoCode, selling, useSync } from '../lib/offline.ts';
 
 const SHOW = 200;
 const PAGE = 100;
@@ -41,7 +41,7 @@ export default function Products({ member, onAdd, rev }: { member: Member; onAdd
   useEffect(() => { localActive().then(setCat, () => setCat([])); }, [store, rev, syncedAt]);
 
   useEffect(() => {
-    supabase.from('products').select('id', { count: 'exact', head: true }).eq('store_id', store).eq('active', true).is('deleted_at', null)
+    supabase.from('products').select('id', { count: 'exact', head: true }).eq('store_id', store).or('active.eq.true,stock_qty.gt.0').is('deleted_at', null)
       .then(({ count }) => setTotal(count));
   }, [store]);
 
@@ -219,13 +219,13 @@ function NoCode({ back, openP, tb, setTb, q, setQ }: { back: () => void; openP: 
   const [err, setErr] = useState('');
   useEffect(() => { localNoCode().then(d => setPs(d.filter(p => !attached.has(p.id))), (e: Error) => setErr(e.message)); }, []);
   const s = unaccent(q.trim());
-  const sel = (ps ?? []).filter(p => p.active !== tb && (!s || unaccent(`${p.name} ${p.name_vi ?? ''} ${p.ax_code ?? ''} ${p.vendors?.name ?? ''} ${p.category ?? ''}`).includes(s)));
+  const sel = (ps ?? []).filter(p => selling(p) !== tb && (!s || unaccent(`${p.name} ${p.name_vi ?? ''} ${p.ax_code ?? ''} ${p.vendors?.name ?? ''} ${p.category ?? ''}`).includes(s)));
   const groups = new Map<string, Product[]>();
   for (const p of sel.sort((a, b) => pname(a).localeCompare(pname(b), 'vi'))) {
     const k = tb ? (p.vendors?.name ?? 'Chưa có NCC') : (p.category ?? 'Khác');
     groups.set(k, [...(groups.get(k) ?? []), p]);
   }
-  const nOn = (ps ?? []).filter(p => p.active).length, nTb = (ps ?? []).length - nOn;
+  const nOn = (ps ?? []).filter(selling).length, nTb = (ps ?? []).length - nOn;
   let shown = 0;
   return (
     <>

@@ -122,17 +122,19 @@ export async function localByVendor(vendorId: string): Promise<Product[]> {
   if (!products.length) throw new Error(NO_SNAPSHOT);
   return products.filter(p => p.vendor_id === vendorId);
 }
+// Đang bán: có trong file Cadencia, hoặc không có nhưng vẫn còn tồn trên kệ (hàng sắp ngừng, hàng lẻ ngoài danh mục).
+export const selling = (p: Product) => p.active || Number(p.stock_qty) > 0;
 // Sản phẩm chưa có mã vạch (từ bản lưu trên máy): đang bán, và hàng khu Dry chỉ có trong file tổng TB.
 export async function localNoCode(): Promise<Product[]> {
   const { products } = await local();
   if (!products.length) throw new Error(NO_SNAPSHOT);
-  return products.filter(p => !p.barcodes?.length && (p.active || /^TB\b/.test(p.category ?? '')));
+  return products.filter(p => !p.barcodes?.length && (selling(p) || /^TB\b/.test(p.category ?? '')));
 }
 // Mọi sản phẩm đang bán (danh sách mặc định của trang Sản phẩm), xếp theo tên.
 export async function localActive(): Promise<Product[]> {
   const { products } = await local();
   if (!products.length) throw new Error(NO_SNAPSHOT);
-  return products.filter(p => p.active).sort((a, b) => (a.name_vi?.trim() || a.name).localeCompare(b.name_vi?.trim() || b.name, 'vi'));
+  return products.filter(selling).sort((a, b) => (a.name_vi?.trim() || a.name).localeCompare(b.name_vi?.trim() || b.name, 'vi'));
 }
 // Vừa gắn mã có mạng: ghi luôn vào bản lưu trên máy để quét lúc mất mạng / Chưa có mã vạch thấy ngay, khỏi chờ tải lại.
 export async function localAddCodes(id: string, codes: string[]) {
@@ -321,7 +323,8 @@ export function applyOutbox(rows: any[], box: Op[], f: { shelfId?: string; produ
 }
 
 // ---------- khởi động: gửi hàng đợi, tải bản sao nếu cũ hơn 6 giờ ----------
-const STALE = 3600 * 1000;      // số tồn đổi mỗi ngày: máy tự tải lại dữ liệu nếu đã quá 1 giờ
+// Bản sao ~6 MB: không tải lại mỗi giờ. Nhập file xong máy nhập tự tải lại ngay; máy khác muốn ngay thì bấm Tải lại ở Dữ liệu và sao lưu.
+const STALE = 6 * 3600 * 1000;
 let started = '';
 export async function startSync(store: string) {
   const [box, failed, syncedAt] = await Promise.all([get<Op[]>('outbox'), get<string[]>('failed'), get<number>('syncedAt')]);

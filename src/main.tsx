@@ -12,7 +12,7 @@ if ('serviceWorker' in navigator) {
   // Lưu ngay các file của lần mở này (lần đầu service worker chưa kịp bắt), để lần sau mất mạng vẫn mở được.
   navigator.serviceWorker.ready.then(() => caches.open('hsd-v2')).then(c => {
     const base = location.origin + import.meta.env.BASE_URL;
-    const urls = performance.getEntriesByType('resource').map(e => e.name).filter(u => u.startsWith(base) && !u.includes('/thu-quet/index'));
+    const urls = performance.getEntriesByType('resource').map(e => e.name).filter(u => u.startsWith(base));
     // Bỏ file js/css của các bản cũ cho cache khỏi phình. Phần tải sau (đọc Excel…) có tên trong file js chính: giữ lại và lưu sẵn.
     const main = document.querySelector<HTMLScriptElement>('script[src*="/assets/index-"]')?.src;
     return (main ? fetch(main).then(r => r.text()).catch(() => '') : Promise.resolve('')).then(js => {

@@ -28,7 +28,7 @@ async function loadExisting(store: string): Promise<Existing[]> {
   const out: Existing[] = [];
   for (let i = 0; ; i += 1000) {
     const { data, error } = await supabase.from('products').select('id,ax_code,name,brand,price,active,category,vendors(code)')
-      .eq('store_id', store).not('ax_code', 'is', null).is('deleted_at', null).order('ax_code').range(i, i + 999);
+      .eq('store_id', store).not('ax_code', 'is', null).order('ax_code').range(i, i + 999);   // gồm cả món đã ẩn: nhập lại file tổng TB không báo nhầm "thêm mới"
     if (error) throw error;
     out.push(...data.map((p: any) => ({ id: p.id, ax: String(p.ax_code).trim().toUpperCase(), name: p.name, brand: p.brand ?? '', price: p.price == null ? null : Number(p.price), vendorCode: p.vendors?.code ?? '', active: p.active, category: p.category, keep: p.category === 'Từ ExpiryDay' || p.category === 'Tạo trong app' })));
     if (data.length < 1000) return out;

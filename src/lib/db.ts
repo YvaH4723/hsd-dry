@@ -19,13 +19,13 @@ export async function findByCode(store: string, raw: string): Promise<Product | 
   const c = raw.trim();
   try {
     if (/^\d{6,14}$/.test(c)) {
-      const d = ok(await supabase.from('barcodes').select(`products(${PRODUCT_COLS})`).eq('store_id', store).in('code', codeVariants(c)).is('deleted_at', null).limit(1));
+      const d = ok(await supabase.from('barcodes').select(`products!inner(${PRODUCT_COLS})`).eq('store_id', store).is('products.deleted_at', null).in('code', codeVariants(c)).is('deleted_at', null).limit(1));
       if (d?.[0]) return (d[0] as any).products;
     }
     const d = ok(await supabase.from('products').select(PRODUCT_COLS).eq('store_id', store).ilike('ax_code', c.replace(/[%_*,()]/g, '')).is('deleted_at', null).limit(1));
     if (d?.[0]) return d[0] as unknown as Product;
     if (!/^\d+$/.test(c)) {
-      const b = ok(await supabase.from('barcodes').select(`products(${PRODUCT_COLS})`).eq('store_id', store).eq('code', c).is('deleted_at', null).limit(1));
+      const b = ok(await supabase.from('barcodes').select(`products!inner(${PRODUCT_COLS})`).eq('store_id', store).is('products.deleted_at', null).eq('code', c).is('deleted_at', null).limit(1));
       if (b?.[0]) return (b[0] as any).products;
     }
     return null;
@@ -60,7 +60,7 @@ const fromLocal = async (f: () => Promise<Product[]>): Promise<Res> => {
 };
 
 export async function searchByCode(store: string, code: string): Promise<Res> {
-  const r = await supabase.from('barcodes').select(`products(${PRODUCT_COLS})`).eq('store_id', store).in('code', codeVariants(code)).is('deleted_at', null);
+  const r = await supabase.from('barcodes').select(`products!inner(${PRODUCT_COLS})`).eq('store_id', store).is('products.deleted_at', null).in('code', codeVariants(code)).is('deleted_at', null);
   if (r.error && isNet(r.error)) return fromLocal(async () => { const p = await localFindByCode(code); return p ? [p] : []; });
   const list = (r.data ?? []).map((b: any) => b.products).filter((p: any, i: number, a: any[]) => p && a.findIndex(x => x?.id === p.id) === i);
   return { data: list, error: r.error };
