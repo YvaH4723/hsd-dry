@@ -21,6 +21,16 @@ export async function findByCode(store: string, raw: string): Promise<Product | 
     if (/^\d{6,14}$/.test(c)) {
       const d = ok(await supabase.from('barcodes').select(`products!inner(${PRODUCT_COLS})`).eq('store_id', store).is('products.deleted_at', null).in('code', codeVariants(c)).is('deleted_at', null).limit(1));
       if (d?.[0]) return (d[0] as any).products;
+      // Mã chưa gắn nhưng có trong bảng giá (Master Data) và cùng mã AX với một sản phẩm của quầy: nhận luôn, gắn mã cho lần sau.
+      const pi = ok(await supabase.from('price_items').select('ax_code').eq('store_id', store).overlaps('codes', codeVariants(c)).limit(1));
+      if (pi?.[0]) {
+        const m = ok(await supabase.from('products').select(PRODUCT_COLS).eq('store_id', store).eq('ax_code', (pi[0] as any).ax_code).is('deleted_at', null).limit(1));
+        if (m?.[0]) {
+          const p = m[0] as unknown as Product;
+          const { error } = await supabase.from('barcodes').insert({ store_id: store, product_id: p.id, code: c });   // chỉ xem: không gắn được, vẫn trả sản phẩm
+          return error ? p : { ...p, barcodes: [...(p.barcodes ?? []), { code: c }] };
+        }
+      }
     }
     const d = ok(await supabase.from('products').select(PRODUCT_COLS).eq('store_id', store).ilike('ax_code', c.replace(/[%_*,()]/g, '')).is('deleted_at', null).limit(1));
     if (d?.[0]) return d[0] as unknown as Product;

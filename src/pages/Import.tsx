@@ -286,7 +286,9 @@ function MasterImport({ store }: { store: string }) {
       const prune = k >= had * 0.8;
       if (prune) { const del = await supabase.from('price_items').delete().eq('store_id', store).lt('updated_at', at); if (del.error) throw del.error; }
       await supabase.from('import_runs').insert({ store_id: store, kind: 'master_price', updated: k });
-      setMsg(`Xong: điền tên Việt cho ${n} sản phẩm, cập nhật giá ${k.toLocaleString('vi-VN')} món để tra giá.`
+      const fb = await supabase.rpc('fill_barcodes', { p_store: store });   // món của quầy chưa có mã: lấy mã từ bảng giá theo mã AX
+      if (fb.error) throw fb.error;
+      setMsg(`Xong: điền tên Việt cho ${n} sản phẩm, cập nhật giá ${k.toLocaleString('vi-VN')} món để tra giá${fb.data ? `, gắn ${fb.data} mã vạch còn thiếu` : ''}.`
         + (prune ? '' : ` Cảnh báo: file có ít món hơn hẳn bảng giá hiện có (${had.toLocaleString('vi-VN')}) nên KHÔNG xóa món cũ. Kiểm lại file có đủ không.`));
       setTodo(null); setPrices(null);
       refreshSnapshot(store);
