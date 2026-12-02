@@ -40,13 +40,13 @@ export default function Scanner({ onCode, auto = false }: { onCode: (code: strin
     try {
       setMsg('Đang mở camera…');
       // Tải bộ đọc mã và mở camera cùng lúc cho nhanh.
-      const detP = getDetector();
-      detP.catch(() => {});
+      // Bộ đọc ZXing tải song song; tải hỏng (máy / iOS cũ) thì vẫn mở camera và quét bằng bộ đọc dự phòng.
+      let det: Awaited<ReturnType<typeof getDetector>> | null = null;
+      getDetector().then(d => { det = d; }).catch(() => {});
       const id = localStorage.getItem(CAM_KEY);
       const size = { width: { ideal: 1280 }, height: { ideal: 720 } };
       s = await navigator.mediaDevices.getUserMedia({ audio: false, video: id ? { deviceId: { exact: id }, ...size } : { facingMode: { ideal: 'environment' }, ...size } })
         .catch(e => { if (!id || e?.name === 'NotAllowedError') throw e; localStorage.removeItem(CAM_KEY); return navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, ...size } }); });
-      const det = await detP;
       // Bấm Tắt hoặc rời màn trong lúc đang mở camera: nhả camera ngay.
       if (!want.current || !alive.current || document.hidden) { s.getTracks().forEach(t => t.stop()); setMsg(''); return; }
       stream.current = s; setOn(true); setMsg('');
@@ -73,7 +73,7 @@ export default function Scanner({ onCode, auto = false }: { onCode: (code: strin
         if (stream.current !== cur) return;
         if (v.readyState >= 2) {
           try {
-            if ((odd = !odd)) { const r = await det.detect(v); if (r[0]) emit(r[0].rawValue); }
+            if ((odd = !odd) && det) { const r = await det.detect(v); if (r[0]) emit(r[0].rawValue); }
             else { const c = scanImage(v, v.videoWidth, v.videoHeight); if (c) emit(c); }
           } catch { /* khung hỏng, bỏ qua */ }
         }
@@ -82,7 +82,7 @@ export default function Scanner({ onCode, auto = false }: { onCode: (code: strin
       loop();
     } catch (e: any) {
       if (s && stream.current !== s) s.getTracks().forEach(t => t.stop());
-      setMsg(e?.name === 'NotAllowedError' ? 'Chưa cho phép camera. Bật quyền camera cho trang này rồi thử lại, hoặc gõ mã / chụp ảnh.' : 'Không mở được camera: ' + (e?.message ?? e));
+      setMsg(e?.name === 'NotAllowedError' ? 'Chưa cho phép camera. Bật quyền camera cho trang này rồi thử lại, hoặc gõ mã / chụp ảnh.' : `Không mở được camera (${e?.name ?? 'lỗi'}: ${e?.message ?? e}). Dùng Chụp ảnh hoặc gõ mã; chụp màn hình này gửi quản lý.`);
       want.current = false;
     } finally { starting.current = false; }
   }
@@ -122,7 +122,7 @@ export default function Scanner({ onCode, auto = false }: { onCode: (code: strin
       await new Promise(r => setTimeout(r, 30));   // cho chữ kịp hiện trước khi quét (chạy trên luồng chính)
       const bmp = await createImageBitmap(f, { resizeWidth: 1600, resizeQuality: 'high' }).catch(() => createImageBitmap(f));   // ảnh 12MP làm máy cũ treo
       let code: string | null = null;
-      try { code = (await (await getDetector()).detect(bmp).catch(() => []))[0]?.rawValue ?? scanImage(bmp, bmp.width, bmp.height, false); }
+      try { code = (await getDetector().then(d => d.detect(bmp)).catch(() => []))[0]?.rawValue ?? scanImage(bmp, bmp.width, bmp.height, false); }
       finally { bmp.close(); }
       code ? emit(code) : setMsg('Không đọc được mã trong ảnh. Chụp gần, đủ sáng, giữ thẳng.');
     } catch (e: any) { setMsg('Lỗi đọc ảnh: ' + e.message); }
