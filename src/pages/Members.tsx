@@ -57,6 +57,17 @@ export default function Members({ member, myId }: { member: Member; myId?: strin
     if (error) return setMsg({ text: errText(error) });
     setRows(rs => rs && rs.map(x => x.user_id === r.user_id ? { ...x, ...patch } : x));
   }
+  const [pwFor, setPwFor] = useState<string | null>(null);
+  const [pw, setPw] = useState('');
+  async function resetPw(r: Row) {
+    if (!await ask({ title: `Đặt mật khẩu mới cho ${r.name}?`, body: `Mật khẩu cũ của ${r.email} sẽ không dùng được nữa. Báo mật khẩu mới cho họ, đăng nhập xong nhắc họ đổi ở Khác → Tài khoản.`, ok: 'Đặt mật khẩu' })) return;
+    setBusy(true);
+    const { error } = await supabase.rpc('admin_set_password', { p_store: store, p_user: r.user_id, p_password: pw });
+    setBusy(false);
+    if (error) return setMsg({ text: errText(error) });
+    setMsg({ text: `Đã đặt mật khẩu mới cho ${r.name}. Họ đăng nhập bằng ${r.email} và mật khẩu vừa đặt.`, ok: true });
+    setPwFor(null); setPw('');
+  }
   async function remove(r: Row) {
     if (!await ask({ title: `Bỏ ${r.name} khỏi cửa hàng?`, body: `${r.email} sẽ không mở được dữ liệu nữa. Lô người này đã nhập vẫn giữ nguyên.`, ok: 'Bỏ khỏi cửa hàng', danger: true })) return;
     const { error } = await supabase.from('members').delete().eq('store_id', store).eq('user_id', r.user_id);
@@ -133,6 +144,13 @@ export default function Members({ member, myId }: { member: Member; myId?: strin
                     <select aria-label={'Quyền của ' + r.name} value={r.role} onChange={async e => { const v = e.target.value as Member['role']; if (!await ask({ title: `Đổi quyền của ${r.name} thành ${ROLES.find(x => x[0] === v)?.[1]}?`, ok: 'Đổi quyền', danger: v === 'admin' })) return; set(r, { role: v, can_write: v !== 'viewer', can_delete: v === 'admin' ? true : r.can_delete && v !== 'viewer' }); }}>
                       {ROLES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
                     </select>
+                    {pwFor === r.user_id ? (
+                      <div className="row">
+                        <input className="grow" aria-label={'Mật khẩu mới cho ' + r.name} autoCapitalize="none" autoComplete="off" value={pw} onChange={e => setPw(e.target.value)} placeholder="Mật khẩu mới, ít nhất 6 ký tự" />
+                        <button className="pri" disabled={busy || pw.length < 6} onClick={() => resetPw(r)}>Lưu</button>
+                        <button onClick={() => { setPwFor(null); setPw(''); }}>Hủy</button>
+                      </div>
+                    ) : <button onClick={() => { setPwFor(r.user_id); setPw(''); }}>Đặt lại mật khẩu</button>}
                     {r.role === 'staff' && <label className="check"><input type="checkbox" checked={r.can_delete} onChange={async e => { const v = e.target.checked; if (await ask({ title: v ? `Cho ${r.name} xóa lô, xóa kệ?` : `Bỏ quyền xóa của ${r.name}?`, ok: v ? 'Cho phép' : 'Bỏ quyền' })) set(r, { can_delete: v }); }} />Được xóa lô, xóa kệ</label>}
                   </>
                 )}

@@ -203,9 +203,36 @@ function More({ member, email, uid, sub, setSub }: { member: Member; email?: str
           <Icon name="user" size={22} />
           <div className="grow"><div>{member.name}</div><div className="note">{[email, ROLE[member.role]].filter(Boolean).join(' · ')}</div></div>
         </div>
+        <ChangePw />
         <button className="danger block" onClick={() => logout(s.pending)}><Icon name="logout" size={18} />Đăng xuất</button>
       </div>
     </>
+  );
+}
+
+// Tự đổi mật khẩu (sau khi quản trị viên đặt mật khẩu tạm).
+function ChangePw() {
+  const [a, setA] = useState(''), [b, setB] = useState('');
+  const [msg, setMsg] = useState<{ text: string; ok?: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true); setMsg(null);
+    const { error } = await supabase.auth.updateUser({ password: a });
+    setBusy(false);
+    if (error) return setMsg({ text: /same|different/i.test(error.message) ? 'Mật khẩu mới trùng mật khẩu cũ.' : 'Chưa đổi được: ' + error.message });
+    setA(''); setB(''); setMsg({ text: 'Đã đổi mật khẩu. Lần sau đăng nhập dùng mật khẩu mới.', ok: true });
+  }
+  return (
+    <details className="more">
+      <summary>Đổi mật khẩu</summary>
+      <div className="stack">
+        <input type="password" autoComplete="new-password" aria-label="Mật khẩu mới" placeholder="Mật khẩu mới, ít nhất 6 ký tự" value={a} onChange={e => setA(e.target.value)} />
+        <input type="password" autoComplete="new-password" aria-label="Nhập lại mật khẩu mới" placeholder="Nhập lại mật khẩu mới" value={b} onChange={e => setB(e.target.value)} />
+        {b && a !== b && <p className="note warn">Hai ô chưa giống nhau.</p>}
+        {msg && <p className={`msg ${msg.ok ? 'ok' : 'bad'}`}>{msg.text}</p>}
+        <button className="pri block" disabled={busy || a.length < 6 || a !== b} onClick={save}>{busy ? 'Đang đổi…' : 'Đổi mật khẩu'}</button>
+      </div>
+    </details>
   );
 }
 
