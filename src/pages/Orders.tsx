@@ -3,7 +3,7 @@
 // Nhập file tồn thấy tồn tăng thì tự chuyển "Đã nhận" (hàm set_stock); quá 14 ngày chưa về thì nhắc. Cần có mạng.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, canWrite, type Member } from '../supabase.ts';
-import { findByCode, listVendors, pname, PRODUCT_COLS, searchProducts, vendorProducts, type Product, type Vendor } from '../lib/db.ts';
+import { fetchAll, findByCode, listVendors, pname, PRODUCT_COLS, searchProducts, vendorProducts, type Product, type Vendor } from '../lib/db.ts';
 import { isNet, localSelling, selling } from '../lib/offline.ts';
 import { classify, infoText, LATE_DAYS, LOW_DAYS, STAT_DAYS, TAG_TEXT, tagRank, vendorHints, type Info, type Stat, type Tag } from '../lib/order.ts';
 import { fmt, iso } from '../lib/dates.ts';
@@ -56,10 +56,10 @@ export default function Orders({ member }: { member: Member }) {
 
   async function loadLines() {
     const since = new Date(Date.now() - 7 * 864e5).toISOString();
-    const { data, error } = await supabase.from('order_lines').select(LINE_COLS).eq('store_id', store)
-      .or(`status.in.(draft,ordered),and(status.eq.received,received_at.gte.${since})`).order('updated_at', { ascending: false });
-    if (error) return setMsg({ text: errText(error), tone: 'bad' });
-    setLines(data as unknown as Line[]);
+    try {
+      setLines(await fetchAll<Line>((a, b) => supabase.from('order_lines').select(LINE_COLS).eq('store_id', store)
+        .or(`status.in.(draft,ordered),and(status.eq.received,received_at.gte.${since})`).order('updated_at', { ascending: false }).order('id').range(a, b) as any));
+    } catch (e) { setMsg({ text: errText(e), tone: 'bad' }); }
   }
   useEffect(() => {
     loadLines();
@@ -153,27 +153,23 @@ export default function Orders({ member }: { member: Member }) {
   async function undoExport(ls: Line[]) {
     if (!await ask({ title: 'Đưa đợt này về danh sách đặt?', body: `${ls.length} món quay lại "Danh sách đặt" để sửa tiếp rồi xuất lại. Dùng khi lỡ bấm xuất hoặc đơn chưa hoàn chỉnh.`, ok: 'Đưa về danh sách' })) return;
     setBusy(true);
-    let kept = 0;
     try {
-      for (const l of ls) {
-        const { error } = await supabase.from('order_lines').update({ status: 'draft', ordered_at: null, stock_at_order: null, vendor_id: l.products.vendor_id }).eq('id', l.id).eq('status', 'ordered');
-        if (error?.code === '23505') kept++; else if (error) throw error;
-      }
+      const { data, error } = await supabase.rpc('order_undo', { p_store: store, p_ids: ls.map(l => l.id) });
+      if (error) throw error;
+      const [n, kept] = data as number[];
       await loadLines();
-      setMsg({ text: `Đã đưa ${ls.length - kept} món về danh sách đặt.` + (kept ? ` ${kept} món đã có trong danh sách mới nên giữ nguyên.` : ''), tone: 'ok' });
+      setMsg({ text: `Đã đưa ${n} món về danh sách đặt.` + (kept ? ` ${kept} món đã có trong danh sách mới nên giữ nguyên.` : '')
+        + (ls.length - n - kept > 0 ? ` ${ls.length - n - kept} món đồng nghiệp vừa đổi trạng thái nên bỏ qua.` : ''), tone: 'ok' });
     } catch (e) { setMsg({ text: errText(e), tone: 'bad' }); }
     setBusy(false);
   }
   // Đặt lại: chép các món của một đợt cũ vào Danh sách đặt (cùng số lượng, ghi chú). Món đang có trong danh sách thì bỏ qua.
   async function reorder(ls: Line[]) {
     setBusy(true);
-    let n = 0, skip = 0;
     try {
-      for (const l of ls) {
-        if (draftOf(l.product_id)) { skip++; continue; }
-        const { error } = await supabase.from('order_lines').insert({ store_id: store, product_id: l.product_id, vendor_id: l.products.vendor_id, qty: l.qty, note: l.note });
-        if (error?.code === '23505') skip++; else if (error) throw error; else n++;
-      }
+      const { data, error } = await supabase.rpc('order_reorder', { p_store: store, p_ids: ls.map(l => l.id) });
+      if (error) throw error;
+      const n = data as number, skip = ls.length - n;
       await loadLines();
       setMsg({ text: `Đã chép ${n} món vào danh sách đặt, sửa số lượng rồi xuất file.` + (skip ? ` ${skip} món đã có sẵn trong danh sách.` : ''), tone: 'ok' });
       scrollTo(0, 0);
@@ -189,9 +185,8 @@ export default function Orders({ member }: { member: Member }) {
     try {
       let rows = ls;
       if (!again) {                               // lấy bản mới nhất: đồng nghiệp có thể vừa sửa số lượng
-        const { data, error } = await supabase.from('order_lines').select(LINE_COLS).eq('store_id', store).eq('status', 'draft');
-        if (error) throw error;
-        rows = (data as unknown as Line[]).filter(l => vkey(l) === key);
+        const data = await fetchAll<Line>((a, b) => supabase.from('order_lines').select(LINE_COLS).eq('store_id', store).eq('status', 'draft').order('id').range(a, b) as any);
+        rows = data.filter(l => vkey(l) === key);
         if (!rows.length) { await loadLines(); return setMsg({ text: `${name}: không còn món nào trong danh sách.`, tone: 'warn' }); }
       }
       rows = [...rows].sort(byName);
@@ -211,11 +206,8 @@ export default function Orders({ member }: { member: Member }) {
       XLSX.utils.book_append_sheet(wb, ws, 'Đặt hàng');
       const file = `dat-hang-${(code || 'chua-co-ncc').replace(/[^\w-]/g, '')}-${again ? iso(new Date(when)).replace(/-/g, '') : ymd()}.xlsx`;
       if (!await saveXlsx(wb, file) || again) return;
-      const res = await Promise.all(rows.map(l => supabase.from('order_lines')
-        .update({ status: 'ordered', ordered_at: when, vendor_id: l.products.vendor_id, stock_at_order: Number(l.products.stock_qty) || 0 })
-        .eq('id', l.id).eq('status', 'draft')));
-      const bad = res.find(r => r.error);
-      if (bad) throw bad.error;
+      const { error } = await supabase.rpc('order_mark', { p_store: store, p_ids: rows.map(l => l.id), p_when: when });   // cả đợt trong 1 lệnh
+      if (error) throw error;
       await loadLines();
       setMsg({ text: `Đã xuất ${rows.length} món của ${name}, chuyển sang Đã đặt.`, tone: 'ok' });
     } catch (e) { setMsg({ text: 'Chưa xuất được: ' + (isNet(e) ? 'đang mất mạng.' : (e as Error).message), tone: 'bad' }); }
@@ -427,6 +419,8 @@ function OrderCard({ p, info, cover, draft, past, write, busy, onSave, onRemove,
   onSave: (qty: number, note: string) => void; onRemove: (l: Line) => void; onClose: () => void;
 }) {
   const [qty, setQty] = useState(String(draft?.qty ?? (info.suggest || '')));
+  const touched = useRef(false);
+  useEffect(() => { if (!draft && !touched.current && info.suggest) setQty(String(info.suggest)); }, [info.suggest]);   // số bán tải về sau khi mở thẻ
   const [note, setNote] = useState(draft?.note ?? '');
   const n = parseInt(qty) || 0;
   const slow = info.tag === 'slow' || (info.days != null && info.days >= cover * 2);
@@ -458,7 +452,7 @@ function OrderCard({ p, info, cover, draft, past, write, busy, onSave, onRemove,
           <div className="grid2">
             <div>
               <label className="lbl" htmlFor={'oq' + p.id}>Số lượng đặt</label>
-              <input id={'oq' + p.id} inputMode="numeric" value={qty} onChange={e => setQty(e.target.value.replace(/\D/g, '').slice(0, 5))} />
+              <input id={'oq' + p.id} inputMode="numeric" value={qty} onChange={e => { touched.current = true; setQty(e.target.value.replace(/\D/g, '').slice(0, 5)); }} />
             </div>
             <div>
               <label className="lbl" htmlFor={'on' + p.id}>Ghi chú</label>

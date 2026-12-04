@@ -27,10 +27,10 @@ export async function readRows(file: File, col: string | string[] = 'AX Code', w
 async function loadExisting(store: string): Promise<Existing[]> {
   const out: Existing[] = [];
   for (let i = 0; ; i += 1000) {
-    const { data, error } = await supabase.from('products').select('id,ax_code,name,brand,price,active,category,vendors(code)')
+    const { data, error } = await supabase.from('products').select('id,ax_code,name,brand,price,active,deleted_at,category,vendors(code)')
       .eq('store_id', store).not('ax_code', 'is', null).order('ax_code').range(i, i + 999);   // gồm cả món đã ẩn: nhập lại file tổng TB không báo nhầm "thêm mới"
     if (error) throw error;
-    out.push(...data.map((p: any) => ({ id: p.id, ax: String(p.ax_code).trim().toUpperCase(), name: p.name, brand: p.brand ?? '', price: p.price == null ? null : Number(p.price), vendorCode: p.vendors?.code ?? '', active: p.active, category: p.category, keep: p.category === 'Từ ExpiryDay' || p.category === 'Tạo trong app' })));
+    out.push(...data.map((p: any) => ({ id: p.id, ax: String(p.ax_code).trim().toUpperCase(), name: p.name, brand: p.brand ?? '', price: p.price == null ? null : Number(p.price), vendorCode: p.vendors?.code ?? '', active: p.active && !p.deleted_at, category: p.category, keep: p.category === 'Từ ExpiryDay' || p.category === 'Tạo trong app' })));
     if (data.length < 1000) return out;
   }
 }
@@ -274,6 +274,9 @@ function MasterImport({ store }: { store: string }) {
       // Bảng tra giá: ghi đè toàn bộ, món không còn trong file thì xóa (mốc giờ máy chủ).
       const sn = await supabase.rpc('server_now'); if (sn.error) throw sn.error;
       const at = sn.data as string;
+      // Đếm trước khi ghi: đếm sau thì món mới trong file làm phình số cũ, ngưỡng 80% chặn nhầm việc xóa món cũ.
+      const hc = await supabase.from('price_items').select('ax_code', { count: 'exact', head: true }).eq('store_id', store); if (hc.error) throw hc.error;
+      const had = hc.count ?? 0;
       let k = 0;
       for (const c of chunks(prices, 1000)) {
         setMsg(`Đang ghi bảng giá… ${k.toLocaleString('vi-VN')}/${prices.length.toLocaleString('vi-VN')}`);
@@ -282,7 +285,6 @@ function MasterImport({ store }: { store: string }) {
         k += c.length;
       }
       // File thiếu hẳn (đổi tên cột giá, giá dạng chữ, file đã lọc/bị cắt): không xóa món cũ, chỉ ghi đè món có trong file.
-      const had = (await supabase.from('price_items').select('ax_code', { count: 'exact', head: true }).eq('store_id', store)).count ?? 0;
       const prune = k >= had * 0.8;
       if (prune) { const del = await supabase.from('price_items').delete().eq('store_id', store).lt('updated_at', at); if (del.error) throw del.error; }
       await supabase.from('import_runs').insert({ store_id: store, kind: 'master_price', updated: k });
@@ -318,7 +320,7 @@ const WH_KEY = 'hsd.stock-wh';
 const vnDay = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });   // YYYY-MM-DD
 // Tên file On-hand_inventory_<ticks .NET>.xlsx cho biết lúc xuất file.
 export const fileDay = (name: string) => {
-  const t = /(?<!\d)(\d{18})(?!\d)/.exec(name)?.[1];
+  const t = /(?:^|\D)(\d{18})(?!\d)/.exec(name)?.[1];
   const d = t ? vnDay(new Date(Number((BigInt(t) - 621355968000000000n) / 10000n))) : '';
   return d >= '2020-01-01' && d <= vnDay(new Date()) ? d : null;   // không phải ticks hợp lệ thì bỏ
 };
@@ -335,6 +337,7 @@ function StockImport({ store }: { store: string }) {
   const f: StockFile | null = rows && parseStock(rows, wh);
   const my = f ? f.items.filter(i => mine(i, known.get(i.ax))) : [];
   const added = my.filter(i => i.qty > 0 && !known.has(i.ax));
+  const revive = my.filter(i => i.qty > 0 && known.get(i.ax)?.deleted_at);   // món đã xóa mềm (dọn 033) nay có hàng lại: mở lại
   const unsure = f && !f.hasCat ? f.items.filter(i => i.qty > 0 && !known.has(i.ax) && !mine(i)).length : 0;
 
   async function pick(file?: File) {
@@ -342,8 +345,11 @@ function StockImport({ store }: { store: string }) {
     setBusy(true); setRows(null); setMsg('Đang đọc file…'); setDay(fileDay(file.name) ?? vnDay(new Date()));
     try {
       const r = await readRows(file, STOCK_COLS, 'On-hand inventory / Stock On Hand');
-      const ex = await fetchAll<{ ax_code: string; active: boolean; dept_group: string | null }>((a, b) => supabase.from('products').select('ax_code,active,dept_group').eq('store_id', store).not('ax_code', 'is', null).is('deleted_at', null).order('ax_code').range(a, b));
-      setKnown(new Map(ex.map(e => [e.ax_code.trim().toUpperCase(), e])));
+      // Lấy cả món đã xóa mềm: khóa (store_id, ax_code) gồm cả chúng, nếu coi là món mới thì thêm bị bỏ qua và tồn không ghi được.
+      const ex = await fetchAll<{ ax_code: string; active: boolean; dept_group: string | null; deleted_at: string | null }>((a, b) => supabase.from('products').select('ax_code,active,dept_group,deleted_at').eq('store_id', store).not('ax_code', 'is', null).order('ax_code').order('deleted_at', { nullsFirst: false }).range(a, b));
+      const km = new Map<string, Known>();
+      for (const e of ex) { const k = e.ax_code.trim().toUpperCase(), o = km.get(k); if (!o || (o.deleted_at && !e.deleted_at)) km.set(k, e); }
+      setKnown(km);
       const h = await supabase.from('stock_history').select('day').eq('store_id', store).order('day', { ascending: false }).limit(1);
       if (h.error) throw h.error;
       setLatest(h.data?.[0]?.day ?? '');
@@ -378,6 +384,11 @@ function StockImport({ store }: { store: string }) {
           if (error) throw error;
         }
       }
+      for (const c of chunks(revive.map(i => i.ax), 500)) {
+        setMsg(`Đang mở lại ${revive.length} sản phẩm có hàng về lại…`);
+        const { error } = await supabase.from('products').update({ deleted_at: null }).eq('store_id', store).in('ax_code', c).not('deleted_at', 'is', null);
+        if (error) throw error;
+      }
       let n = 0;
       const sn = await supabase.rpc('server_now');   // giờ máy chủ: đồng hồ điện thoại lệch thì clear_stock xóa nhầm
       if (sn.error) throw sn.error;
@@ -392,7 +403,7 @@ function StockImport({ store }: { store: string }) {
       let cleared = 0;
       if (!f.truncated) { const { data, error } = await supabase.rpc('clear_stock', { p_store: store, p_before: runAt, p_day: day }); if (error) throw error; cleared = data ?? 0; }
       await supabase.from('import_runs').insert({ store_id: store, kind: 'stock', added: added.length, updated: n });
-      setMsg(`Xong: cập nhật tồn ${n} sản phẩm, thêm mới ${added.length}.` + (cleared < 0 ? ` Cảnh báo: ${-cleared} sản phẩm có tồn mà không có trong file — quá nhiều nên KHÔNG xóa số tồn cũ. Kiểm lại file (đúng kho ${wh}, đủ dòng).` : ''));
+      setMsg(`Xong: cập nhật tồn ${n} sản phẩm, thêm mới ${added.length}${revive.length ? `, mở lại ${revive.length} món có hàng về lại` : ''}.` + (cleared < 0 ? ` Cảnh báo: ${-cleared} sản phẩm có tồn mà không có trong file — quá nhiều nên KHÔNG xóa số tồn cũ. Kiểm lại file (đúng kho ${wh}, đủ dòng).` : ''));
       setRows(null);
       refreshSnapshot(store);
     } catch (e: any) { setMsg('Lỗi khi ghi (chọn lại file để làm tiếp): ' + e.message); }

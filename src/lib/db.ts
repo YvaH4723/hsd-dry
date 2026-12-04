@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../supabase.ts';
 import { byAccent, unaccent } from './cadencia.ts';
-import { saveTerms, auditOffline, codeVariants, fetchAll, isNet, localByVendor, localFindByCode, localSearch, localShelves, localTerms, localVendors } from './offline.ts';
+import { saveTerms, auditOffline, codeVariants, fetchAll, isNet, localAddCodes, localByVendor, localFindByCode, localSearch, localShelves, localTerms, localVendors } from './offline.ts';
 export { BATCH_COLS, codeVariants, fetchAll } from './offline.ts';
 
 export interface Product {
@@ -28,7 +28,9 @@ export async function findByCode(store: string, raw: string): Promise<Product | 
         if (m?.[0]) {
           const p = m[0] as unknown as Product;
           const { error } = await supabase.from('barcodes').insert({ store_id: store, product_id: p.id, code: c });   // chỉ xem: không gắn được, vẫn trả sản phẩm
-          return error ? p : { ...p, barcodes: [...(p.barcodes ?? []), { code: c }] };
+          if (error) return p;
+          localAddCodes(p.id, [c]).catch(() => {});   // mất mạng sau đó vẫn quét ra (bộ nhớ máy chỉ làm mới 6 giờ/lần)
+          return { ...p, barcodes: [...(p.barcodes ?? []), { code: c }] };
         }
       }
     }

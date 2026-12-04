@@ -112,7 +112,7 @@ export function diffTB(rows: Record<string, unknown>[], existing: Existing[], co
 const TONE = '[\u0300\u0301\u0303\u0309\u0323]';
 const vn = (x: string) => x.normalize('NFD').toLowerCase()
   .replace(new RegExp(`([o])([ae])(${TONE})(?![\\p{L}\\p{M}])`, 'gu'), '$1$3$2')
-  .replace(new RegExp(`(?<!q)(u)(y)(${TONE})(?![\\p{L}\\p{M}])`, 'gu'), '$1$3$2');
+  .replace(new RegExp(`(^|[^q])(u)(y)(${TONE})(?![\\p{L}\\p{M}])`, 'gu'), '$1$2$4$3');   // không dùng lookbehind: iOS < 16.4 trắng trang
 export function byAccent<T extends { name: string; name_vi?: string | null }>(list: T[], q: string): T[] {
   if (unaccent(q) === q.toLowerCase()) return list;
   const words = vn(q).split(/\s+/).filter(Boolean), esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -142,7 +142,7 @@ const SELL = /^[1-5] - /;
 export const masterPrices = (rows: Record<string, unknown>[]) => {
   const out = new Map<string, { ax_code: string; name: string; name_vi: string | null; name_search: string; price: number; unit: string | null; category: string | null; codes: string[] }>();
   for (const r of rows) {
-    const ax = String(r['Product ID'] ?? '').trim().toUpperCase(), price = Math.round(Number(r['Hanoi Sales Price']) || 0);
+    const ax = String(r['Product ID'] ?? '').trim().toUpperCase(), price = Math.round(Number(String(r['Hanoi Sales Price'] ?? '').replace(/[\s,]/g, '')) || 0);   // "125,000" dạng chữ
     if (!ax || price <= 0 || !SELL.test(String(r['Category Name Level 1'] ?? '')) || String(r['Category Name Level 2'] ?? '').startsWith('102 ')
       || /^blocked/i.test(String(r['Is Blocked On Pos'] ?? ''))) continue;
     const name = String(r['Product Name'] ?? '').trim(), vi = String(r['Product Name Vi Price Tag'] || '').normalize('NFC').trim();

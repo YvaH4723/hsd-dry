@@ -1,13 +1,21 @@
+import { ask } from '../components/Ask.tsx';
+
 // Lưu file Excel. iPhone (app trên màn hình chính): mở bảng Chia sẻ (Lưu vào Tệp, Zalo, Mail) vì kiểu tải
 // bằng <a download> hay bị chặn hoặc mở trang xem trước không có nút quay lại. Máy khác: tải về như thường.
-// Trả về false khi người dùng bấm Hủy trên bảng Chia sẻ (chưa lưu được file).
+// Trả về false khi chưa lưu được file (bấm Hủy trên bảng Chia sẻ).
 export async function saveXlsx(wb: unknown, name: string): Promise<boolean> {
   const XLSX = await import('xlsx');
   const file = new File([XLSX.write(wb as any, { bookType: 'xlsx', type: 'array' })], name,
     { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   if (/iPhone|iPad|iPod/.test(navigator.userAgent) && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: name }); return true; }
-    catch (e: any) { if (e?.name === 'AbortError') return false; }               // bấm Hủy trên bảng Chia sẻ
+    const share = () => navigator.share({ files: [file], title: name }).then(() => true, (e: any) => e?.name === 'AbortError' ? false : Promise.reject(e));
+    try { return await share(); }
+    catch (e: any) {
+      // Mạng chậm làm quá thời gian sau lần bấm: iPhone chặn bảng Chia sẻ. Cho bấm lại một lần (lượt bấm mới).
+      if (e?.name !== 'NotAllowedError') throw e;
+      if (!await ask({ title: 'File đã sẵn sàng', body: name, ok: 'Lưu file' })) return false;
+      try { return await share(); } catch { return false; }
+    }
   }
   XLSX.writeFile(wb as any, name);
   return true;

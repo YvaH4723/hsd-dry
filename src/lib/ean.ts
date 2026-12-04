@@ -77,7 +77,7 @@ function decodeBits(b: string): string | null {
   const s = c.slice(0, 12).reduce((a, v, j) => a + v * (j % 2 ? 3 : 1), 0);
   return (10 - s % 10) % 10 === c[12] ? c.join('') : null;
 }
-export function gridRow(px: ArrayLike<number>): string | null {
+export function gridRow(px: ArrayLike<number>, until = Infinity): string | null {
   const n = px.length, W = Math.max(15, n >> 4), sum = new Float64Array(n + 1);
   for (let i = 0; i < n; i++) sum[i + 1] = sum[i] + px[i];
   const dark = new Uint8Array(n);
@@ -87,6 +87,7 @@ export function gridRow(px: ArrayLike<number>): string | null {
   const at = (x: number) => { const i = Math.min(n - 2, Math.max(0, Math.floor(x))), f = x - i; return px[i] * (1 - f) + px[i + 1] * f; };
   const v = new Float64Array(95), OFF = [-0.3, -0.15, 0, 0.15, 0.3, 0.45];   // mực loang làm vạch đầu/cuối phình ra
   for (let l = 6; l < n; l++) {
+    if ((l & 63) === 0 && performance.now() > until) return null;   // dòng nhiều sọc trên máy yếu: không vượt mốc giờ
     if (!dark[l] || dark[l - 1] || dark[l - 2] || dark[l - 3] || dark[l - 4] || dark[l - 5] || dark[l - 6]) continue;
     let bars = 0, gap = 0, maxGap = 0;
     for (let i = l; i + 3 < n; i++) {
@@ -121,7 +122,7 @@ export function scanGray(g: Uint8Array, w: number, h: number, deep = false, unti
   const hit = (px: ArrayLike<number>) => {
     const rev = Array.from(px).reverse();
     for (const r of [rowRuns(px), rowRuns(rev)]) { const code = decodeRuns(r); if (ok(code)) return code; }
-    if (deep) for (const p of [px, rev]) { const code = gridRow(p); if (ok(code)) return code; }
+    if (deep) for (const p of [px, rev]) { const code = gridRow(p, until); if (ok(code)) return code; }
     return null;
   };
   // Ảnh chụp: mã nhỏ trong khung chỉ trúng vài dòng nên quét dày hơn.

@@ -60,7 +60,7 @@ export default function Members({ member, myId }: { member: Member; myId?: strin
   const [pwFor, setPwFor] = useState<string | null>(null);
   const [pw, setPw] = useState('');
   async function resetPw(r: Row) {
-    if (!await ask({ title: `Đặt mật khẩu mới cho ${r.name}?`, body: `Mật khẩu cũ của ${r.email} sẽ không dùng được nữa. Báo mật khẩu mới cho họ, đăng nhập xong nhắc họ đổi ở Khác → Tài khoản.`, ok: 'Đặt mật khẩu' })) return;
+    if (!await ask({ title: `Đặt mật khẩu mới cho ${r.name}?`, body: `Mật khẩu cũ của ${r.email} không dùng được nữa; các máy đang đăng nhập tài khoản này tự thoát trong vòng 1 giờ. Báo mật khẩu mới cho họ, đăng nhập xong nhắc họ đổi ở Khác → Tài khoản.`, ok: 'Đặt mật khẩu' })) return;
     setBusy(true);
     const { error } = await supabase.rpc('admin_set_password', { p_store: store, p_user: r.user_id, p_password: pw });
     setBusy(false);
@@ -147,7 +147,7 @@ export default function Members({ member, myId }: { member: Member; myId?: strin
                     {pwFor === r.user_id ? (
                       <div className="row">
                         <input className="grow" aria-label={'Mật khẩu mới cho ' + r.name} autoCapitalize="none" autoComplete="off" value={pw} onChange={e => setPw(e.target.value)} placeholder="Mật khẩu mới, ít nhất 6 ký tự" />
-                        <button className="pri" disabled={busy || pw.length < 6} onClick={() => resetPw(r)}>Lưu</button>
+                        <button className="pri" disabled={busy || pw.trim().length < 6} onClick={() => resetPw(r)}>Lưu</button>
                         <button onClick={() => { setPwFor(null); setPw(''); }}>Hủy</button>
                       </div>
                     ) : <button onClick={() => { setPwFor(r.user_id); setPw(''); }}>Đặt lại mật khẩu</button>}

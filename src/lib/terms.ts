@@ -19,7 +19,9 @@ export function parseTerm(value: unknown): ParsedTerm {
 
   // "Yes - Food: 36days - NF: 216 days": quầy Dry lấy phần Food
   // "Non Food: …" (cách bằng dấu cách), "Fresh food", "Dry food", hay kèm ngoại lệ "(trừ …)": không đoán, vào Cần xem.
-  const food = /\n/.test(raw) || /\b(fresh|dry)\s+food\b/i.test(s) ? null : /^yes\b.*?(?<![\w-])(?<!non\s)Food:\s*(\d+)\s*d/i.exec(s);
+  // Không dùng lookbehind (iOS < 16.4 báo lỗi cú pháp, trắng trang): tự bỏ "x-Food", "Non Food".
+  const food = /\n/.test(raw) || /\b(fresh|dry)\s+food\b/i.test(s) || !/^yes\b/i.test(s) ? null
+    : [...s.matchAll(/(?:^|[^\w-])Food:\s*(\d+)\s*d/gi)].find(m => !/non\s$/i.test(s.slice(0, m.index! + m[0].search(/food/i)))) ?? null;
   if (food && /\(|\btrừ\b|except/i.test(s.slice(food.index + food[0].length))) return { action: 'return', days: null, review: true, raw };
   if (food) return +food[1] ? { action: 'return', days: +food[1], review: false, raw } : { action: 'discount', days: null, review: false, raw };
 

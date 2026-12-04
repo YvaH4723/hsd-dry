@@ -44,7 +44,7 @@ export default function AddBatch({ member, initial }: { member: Member; initial?
     setExisting(null);
     if (!product) return;
     let live = true;
-    loadBatches(store, { productId: product.id }).then(d => live && setExisting(d), () => {});
+    loadBatches(store, { productId: product.id }).then(d => live && setExisting(d), () => live && setExisting([]));   // lỗi: không chặn lưu
     return () => { live = false; };
   }, [product?.id]);
 
@@ -115,6 +115,7 @@ export default function AddBatch({ member, initial }: { member: Member; initial?
   }
   async function save() {
     if (!product || !date.exp) return;
+    if (existing === null) return setMsg({ text: 'Đang kiểm tra lô trùng HSD, đợi một chút rồi bấm lại.', tone: 'warn' });   // mạng chậm: chưa biết có lô trùng
     const d = daysLeft(date.exp);
     if ((d < 0 || d > 5 * 365) && !await ask({ title: `HSD ${fmt(date.exp)} ${d < 0 ? `đã quá ${-d} ngày` : 'xa hơn 5 năm'}`, body: 'Có gõ nhầm năm không? Kiểm tra lại ngày in trên bao bì.', ok: 'Vẫn lưu' })) return;
     if (dups.length && !await ask({ title: `Đã có ${dups.length} lô HSD ${fmt(date.exp)}`,

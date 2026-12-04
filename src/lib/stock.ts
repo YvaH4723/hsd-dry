@@ -8,7 +8,7 @@ export const STOCK_COLS = ['Item number', 'Product ID'];
 // dry: true/false khi file có nhóm hàng; null khi không có (app tự xét theo danh mục đang có).
 export interface StockItem { ax: string; name: string; nameSearch: string; brand: string; vendorCode: string; group: string; category: string; dry: boolean | null; qty: number }
 export interface StockFile { items: StockItem[]; warehouses: string[]; truncated: boolean; other: number; hasCat: boolean }
-export interface Known { active: boolean; dept_group: string | null }
+export interface Known { active: boolean; dept_group: string | null; deleted_at?: string | null }
 
 const txt = (v: unknown) => String(v ?? '').trim();
 const name = (v: unknown) => txt(v).replace(/^\d+\s*-\s*/, '');                  // "10101 - SWEET GROCERY" → "SWEET GROCERY"
