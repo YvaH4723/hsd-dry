@@ -51,7 +51,7 @@ const SNAP_PRODUCT_COLS = 'id,ax_code,name,name_vi,name_search,brand,price,activ
 const ACTIVE = ['on_shelf', 'discounted', 'return_notified'];
 
 // ---------- trạng thái để hiện trên giao diện ----------
-export interface SyncState { online: boolean; pending: number; failed: string[]; syncedAt: number | null; busy: string }
+export interface SyncState { online: boolean; pending: number; failed: string[]; syncedAt: number | null; busy: string; prices?: { n: number; at: number } | null }
 let state: SyncState = { online: typeof navigator === 'undefined' ? true : navigator.onLine, pending: 0, failed: [], syncedAt: null, busy: '' };
 const subs = new Set<(s: SyncState) => void>();
 const emit = (p: Partial<SyncState>) => { state = { ...state, ...p }; subs.forEach(f => f(state)); };
@@ -74,7 +74,7 @@ async function local() {
   return mem = { products, byCode, byAx };
 }
 
-export async function refreshSnapshot(store: string) {
+export async function refreshSnapshot(store: string, forcePrices = false) {
   emit({ busy: 'Đang tải dữ liệu về máy…' });
   try {
     if (!(await supabase.auth.getSession()).data.session) throw new Error('Chưa đăng nhập: đăng nhập lại để tải dữ liệu');
@@ -90,9 +90,63 @@ export async function refreshSnapshot(store: string) {
     mem = null;
     const t = Date.now(); await put('syncedAt', t);
     emit({ syncedAt: t, busy: '' });
+    refreshPrices(store, forcePrices);       // bảng giá: chạy nền, sau khi dữ liệu chính đã lưu xong
   } catch (e: any) {
     emit({ busy: isNet(e) ? '' : 'Lỗi tải dữ liệu: ' + e.message });
   }
+}
+
+// ---------- bảng tra giá cả cửa hàng (price_items) trên máy: tra giá khi mất mạng ----------
+// ~26 nghìn món, lưu gọn dạng mảng (~3–4 MB). Tải riêng, chạy nền SAU bản sao chính (đứt mạng giữa chừng không hỏng dữ liệu lô),
+// tối đa 1 lần/ngày, hoặc ngay sau khi nhập Master Data. Chỉ đọc vào bộ nhớ khi tra lần đầu (không làm chậm lúc mở app).
+type PriceRow = [ax: string, name: string, vi: string | null, price: number, unit: string | null, cat: string | null, codes: string];
+export interface LocalPrice { ax_code: string; name: string; name_vi: string | null; price: number; unit: string | null; category: string | null }
+const PRICE_STALE = 24 * 3600 * 1000;
+let priceMem: { items: (LocalPrice & { s: string })[]; byCode: Map<string, LocalPrice>; byAx: Map<string, LocalPrice> } | null = null;
+let pricing: Promise<void> | null = null;
+export function refreshPrices(store: string, force = false): Promise<void> {
+  return pricing ??= (async () => {
+    try {
+      const info = await get<{ n: number; at: number }>('pricesInfo');
+      emit({ prices: info ?? null });
+      if (!force && info && Date.now() - info.at < PRICE_STALE) return;
+      if (!navigator.onLine) return;
+      const rows = await fetchAll<{ ax_code: string; name: string; name_vi: string | null; price: number; unit: string | null; category: string | null; codes: string[] | null }>(
+        (a, b) => supabase.from('price_items').select('ax_code,name,name_vi,price,unit,category,codes').eq('store_id', store).order('ax_code').range(a, b) as any);
+      const packed: PriceRow[] = rows.map(r => [r.ax_code, r.name, r.name_vi, Number(r.price), r.unit, r.category, (r.codes ?? []).join(',')]);
+      const at = Date.now();
+      await put('prices', packed);
+      await put('pricesInfo', { n: packed.length, at });
+      priceMem = null;
+      emit({ prices: { n: packed.length, at } });
+    } catch { /* mất mạng / máy đầy bộ nhớ (QuotaExceeded): giữ bảng cũ, không ảnh hưởng dữ liệu lô */ }
+    finally { pricing = null; }
+  })();
+}
+async function prices() {
+  if (priceMem) return priceMem;
+  const rows = (await get<PriceRow[]>('prices')) ?? [];
+  const items: (LocalPrice & { s: string })[] = [], byCode = new Map<string, LocalPrice>(), byAx = new Map<string, LocalPrice>();
+  for (const [ax_code, name, name_vi, price, unit, category, codes] of rows) {
+    const p = { ax_code, name, name_vi, price, unit, category, s: unaccent(`${name} ${name_vi ?? ''}`) };
+    items.push(p); byAx.set(ax_code.toUpperCase(), p);
+    for (const c of codes ? codes.split(',') : []) byCode.set(c, p);
+  }
+  return priceMem = { items, byCode, byAx };
+}
+const NO_PRICES = 'Đang mất mạng và máy này chưa lưu bảng giá. Mở app khi có mạng để tải về.';
+export async function localPriceByCode(raw: string): Promise<LocalPrice | null> {
+  const { items, byCode, byAx } = await prices();
+  if (!items.length) throw new Error(NO_PRICES);
+  const c = raw.trim();
+  for (const v of codeVariants(c)) { const p = byCode.get(v); if (p) return p; }
+  return byAx.get(c.toUpperCase()) ?? null;
+}
+export async function localPriceSearch(q: string, limit = 1000): Promise<LocalPrice[]> {
+  const { items } = await prices();
+  if (!items.length) throw new Error(NO_PRICES);
+  const words = unaccent(q.trim()).split(/\s+/).filter(Boolean), ax = q.trim().toUpperCase();
+  return items.filter(p => p.ax_code.toUpperCase().startsWith(ax) || words.every(w => p.s.includes(w))).slice(0, limit);
 }
 
 export async function localFindByCode(raw: string): Promise<Product | null> {
@@ -218,7 +272,7 @@ async function incrOne(id: string, n: number, op: string) {
 
 // Đăng xuất: xóa hàng đợi + bản sao trên máy để người đăng nhập sau không gửi nhầm / xem nhầm.
 export async function clearLocal() {
-  mem = null; own = null; started = '';
+  mem = null; own = null; started = ''; priceMem = null; emit({ prices: null });
   const db = await idb();
   await new Promise<void>((ok, fail) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = () => ok(); t.onerror = () => fail(t.error); });
 }
@@ -343,6 +397,7 @@ export async function startSync(store: string) {
     if (!navigator.onLine) return;
     await flush();
     if (!state.syncedAt || Date.now() - state.syncedAt > STALE) await refreshSnapshot(store);
+    else refreshPrices(store);                // bảng giá chưa có / quá 1 ngày: tải nền
   };
   addEventListener('online', go);
   addEventListener('offline', () => emit({ online: false }));

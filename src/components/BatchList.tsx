@@ -15,7 +15,7 @@ const RANGES = [['all', 'Tất cả'], ['over', 'Quá hạn'], ['7', '≤ 7 ngà
 const rel = (d: number) => d < 0 ? `Quá ${-d} ngày` : d === 0 ? 'Hết hạn hôm nay' : `Còn ${d} ngày`;
 
 // Danh sách lô nhóm theo ngày HSD (giống ExpiryDay). Lô quá hạn chỉ gắn cờ đỏ, không tự trừ tồn.
-export default function BatchList({ member, shelfId, productId, rev }: { member: Member; shelfId?: string; productId?: string; rev?: number }) {
+export default function BatchList({ member, shelfId, productId, rev, onShelves }: { member: Member; shelfId?: string; productId?: string; rev?: number; onShelves?: () => void }) {
   const store = member.store_id;
   const { shelves } = useShelves(store);
   const terms = useTerms(store);
@@ -83,6 +83,7 @@ export default function BatchList({ member, shelfId, productId, rev }: { member:
           </select>
         </div>
       )}
+      {top && onShelves && <button className="ghost sm" onClick={onShelves}><Icon name="shelf" size={17} />Xem lô theo từng kệ, sửa kệ</button>}
       {!productId && all.length > 0 && (
         <div className="chips" role="group" aria-label="Lọc theo số ngày còn lại">
           {RANGES.map(([k, t]) => <button key={k} aria-pressed={range === k} onClick={() => setRange(k)}>{t}</button>)}

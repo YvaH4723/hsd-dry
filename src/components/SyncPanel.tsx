@@ -19,17 +19,18 @@ export default function SyncPanel({ store }: { store: string }) {
     <div className="panel">
       <h2>Dùng khi mất mạng</h2>
       <p className="note">
-        Mất mạng vẫn quét mã, tìm sản phẩm, xem lô, thêm và sửa lô được. Thay đổi lưu trên máy và tự gửi khi có mạng.
+        Mất mạng vẫn quét mã, tìm sản phẩm, tra giá cả cửa hàng, xem lô, thêm và sửa lô được. Thay đổi lưu trên máy và tự gửi khi có mạng.
         Nhập file, sửa điều khoản, gắn mã vạch cần có mạng.
       </p>
       <dl className="facts">
         <dt>Mạng</dt><dd>{s.online ? <span className="ok">Có mạng</span> : <span className="warn">Mất mạng</span>}</dd>
         <dt>Dữ liệu trên máy</dt><dd className="num">{syncedText(s.syncedAt) ?? <span className="warn">chưa tải</span>}</dd>
         <dt>Chờ gửi</dt><dd className="num">{s.pending} thay đổi</dd>
+        <dt>Bảng giá trên máy</dt><dd className="num">{s.prices ? `${s.prices.n.toLocaleString('vi-VN')} món · ${syncedText(s.prices.at)}` : <span className="warn">chưa tải</span>}</dd>
       </dl>
       {s.busy && <p className="note">{s.busy}</p>}
       <div className="actions">
-        <button disabled={!s.online || (!!s.busy && !s.busy.startsWith('Lỗi'))} onClick={() => refreshSnapshot(store)}>Tải lại dữ liệu về máy</button>
+        <button disabled={!s.online || (!!s.busy && !s.busy.startsWith('Lỗi'))} onClick={() => refreshSnapshot(store, true)}>Tải lại dữ liệu về máy</button>
         <button disabled={!s.online || !s.pending} onClick={() => flush()}>Gửi ngay</button>
       </div>
       {s.failed.length > 0 && (

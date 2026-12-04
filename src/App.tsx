@@ -30,10 +30,11 @@ const cachedMember = (uid?: string): Member | null => {
   try { const c = JSON.parse(localStorage.getItem(MEMBER_KEY) ?? 'null'); return c && (!uid || c.uid === uid) ? c.member : null; } catch { return null; }
 };
 
-type Tab = 'today' | 'expiry' | 'products' | 'shelves' | 'more';
-type Sub = 'terms' | 'import' | 'settings' | 'members' | 'history' | 'data' | 'labels' | 'sales' | 'orders' | null;
-const TITLE: Record<Tab, string> = { today: 'Hôm nay', expiry: 'Hết hạn', products: 'Sản phẩm', shelves: 'Kệ', more: 'Khác' };
-const NAV: [Tab | 'add', string, IconName][] = [['today', 'Hôm nay', 'today'], ['expiry', 'Hết hạn', 'expiry'], ['add', 'Thêm lô', 'plus'], ['products', 'Sản phẩm', 'box'], ['shelves', 'Kệ', 'shelf']];
+type Tab = 'today' | 'expiry' | 'products' | 'orders' | 'more';
+type Sub = 'terms' | 'import' | 'settings' | 'members' | 'history' | 'data' | 'labels' | 'sales' | 'shelves' | null;
+const TITLE: Record<Tab, string> = { today: 'Hôm nay', expiry: 'Hết hạn', products: 'Sản phẩm', orders: 'Đặt hàng', more: 'Khác' };
+// Đặt hàng dùng hằng ngày nên ra thanh dưới; Kệ vào Khác (và nút ở Hết hạn).
+const NAV: [Tab | 'add', string, IconName][] = [['today', 'Hôm nay', 'today'], ['expiry', 'Hết hạn', 'expiry'], ['add', 'Thêm lô', 'plus'], ['products', 'Sản phẩm', 'box'], ['orders', 'Đặt hàng', 'cart']];
 
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -105,11 +106,11 @@ export default function App() {
 
   const go = (t: Tab, s: Sub = null) => { if (adding) { setAdding(null); setRev(r => r + 1); } setTab(t); setSub(s); scrollTo(0, 0); };
   const add = (product?: Product) => { setAdding({ product }); scrollTo(0, 0); };
-  const page = tab === 'expiry' ? <BatchList member={me} rev={rev} />
+  const page = tab === 'expiry' ? <BatchList member={me} rev={rev} onShelves={() => go('more', 'shelves')} />
     : tab === 'products' ? <Products member={me} onAdd={add} rev={rev} />
-    : tab === 'shelves' ? <Shelves member={me} rev={rev} />
+    : tab === 'orders' ? <Orders member={me} />
     : tab === 'today' ? <Today member={me} rev={rev} onHistory={() => go('more', 'history')} />
-    : <More member={me} email={session?.user.email} uid={session?.user.id} sub={sub} setSub={setSub} />;
+    : <More member={me} email={session?.user.email} uid={session?.user.id} sub={sub} setSub={setSub} rev={rev} />;
 
   return (
     <>
@@ -156,7 +157,7 @@ async function logout(pending: number) {
 
 const ROLE: Record<Member['role'], string> = { admin: 'Quản trị', staff: 'Nhân viên', viewer: 'Chỉ xem' };
 
-function More({ member, email, uid, sub, setSub }: { member: Member; email?: string; uid?: string; sub: Sub; setSub: (s: Sub) => void }) {
+function More({ member, email, uid, sub, setSub, rev }: { member: Member; email?: string; uid?: string; sub: Sub; setSub: (s: Sub) => void; rev?: number }) {
   const s = useSync();
   const terms = useTerms(member.store_id);
   const admin = member.role === 'admin';
@@ -165,12 +166,12 @@ function More({ member, email, uid, sub, setSub }: { member: Member; email?: str
   if (sub) return (
     <>
       <button className="back" onClick={() => setSub(null)}><Icon name="back" size={20} />Khác</button>
-      {sub === 'orders' ? <Orders member={member} /> : sub === 'labels' ? <Labels member={member} /> : sub === 'sales' ? <Sales member={member} /> : sub === 'terms' ? <Terms member={member} /> : sub === 'import' ? <Import member={member} /> : sub === 'settings' ? <Settings member={member} /> : sub === 'members' ? <Members member={member} myId={uid} /> : sub === 'history' ? <History member={member} />
+      {sub === 'shelves' ? <Shelves member={member} rev={rev} /> : sub === 'labels' ? <Labels member={member} /> : sub === 'sales' ? <Sales member={member} /> : sub === 'terms' ? <Terms member={member} /> : sub === 'import' ? <Import member={member} /> : sub === 'settings' ? <Settings member={member} /> : sub === 'members' ? <Members member={member} myId={uid} /> : sub === 'history' ? <History member={member} />
         : <><h2 className="title">Dữ liệu và sao lưu</h2><SyncPanel store={member.store_id} /><Backup store={member.store_id} /></>}
     </>
   );
   const items: [Exclude<Sub, null>, IconName, string, string][] = [
-    ['orders', 'cart', 'Đặt hàng', 'Quét hoặc chọn NCC, xem tồn và số bán, lập danh sách, xuất Excel từng NCC'],
+    ['shelves', 'shelf', 'Kệ', 'Xem lô theo từng kệ, thêm / sửa kệ, khu'],
     ['sales', 'trend', 'Hàng bán chạy', 'Bán chạy, sắp hết cần đặt, bán chậm (từ file tồn kho)'],
     ['labels', 'printer', 'In biển tên', 'Quét sản phẩm cần in biển, xuất Excel cho phần mềm in'],
     ['history', 'checkCircle', 'Lịch sử, khôi phục', 'Lô đã xử lý, đã xóa: xem ai làm, khôi phục khi bấm nhầm'],

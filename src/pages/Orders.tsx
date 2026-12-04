@@ -286,7 +286,6 @@ export default function Orders({ member }: { member: Member }) {
 
   return (
     <>
-      <h2 className="title">Đặt hàng</h2>
       <Scanner onCode={onCode} />
       <div className="search"><Icon name="search" size={18} />
         <input type="search" enterKeyHint="search" aria-label="Tìm sản phẩm" placeholder="Tên, mã AX hoặc mã vạch" value={q} onChange={e => type(e.target.value)} />

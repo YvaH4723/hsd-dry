@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../supabase.ts';
 import { byAccent, unaccent } from './cadencia.ts';
-import { saveTerms, auditOffline, codeVariants, fetchAll, isNet, localAddCodes, localByVendor, localFindByCode, localSearch, localShelves, localTerms, localVendors } from './offline.ts';
+import { saveTerms, auditOffline, codeVariants, fetchAll, isNet, localAddCodes, localPriceByCode, localPriceSearch, localByVendor, localFindByCode, localSearch, localShelves, localTerms, localVendors } from './offline.ts';
 export { BATCH_COLS, codeVariants, fetchAll } from './offline.ts';
 
 export interface Product {
@@ -44,10 +44,15 @@ export async function findByCode(store: string, raw: string): Promise<Product | 
   } catch (e) { if (isNet(e)) return localFindByCode(c); throw e; }
 }
 
-// Tra giá ngoài quầy Dry (bảng price_items, từ file Master Data). Cần mạng.
+// Tra giá ngoài quầy Dry (bảng price_items, từ file Master Data). Mất mạng / mạng treo quá 8 giây: tra bảng giá lưu trên máy.
+const offlineErr = (e: unknown) => isNet(e) || /abort|timeout|timed out/i.test(`${(e as any)?.name ?? ''} ${(e as any)?.message ?? e}`);
 export interface PriceItem { ax_code: string; name: string; name_vi: string | null; price: number; unit: string | null; category: string | null }
 const PRICE_COLS = 'ax_code,name,name_vi,price,unit,category';
 export async function priceByCode(store: string, code: string): Promise<PriceItem | null> {
+  try { return await priceByCodeNet(store, code); }
+  catch (e) { if (offlineErr(e)) return localPriceByCode(code); throw e; }
+}
+async function priceByCodeNet(store: string, code: string): Promise<PriceItem | null> {
   const c = code.trim();
   const q = supabase.from('price_items').select(PRICE_COLS).eq('store_id', store).order('ax_code').abortSignal(AbortSignal.timeout(8000));
   const r = /^\d{6,14}$/.test(c) ? await q.overlaps('codes', codeVariants(c)).limit(1) : await q.ilike('ax_code', c.replace(/[%_*,()]/g, '')).limit(1);
@@ -57,6 +62,14 @@ export async function priceSearch(store: string, q: string, limit = 20): Promise
   const s = q.trim().replace(/[,()*%"\\]/g, ' ').trim(), words = unaccent(s).split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   if (/^\d{6,14}$/.test(s)) { const p = await priceByCode(store, s); return p ? [p] : []; }
+  try { return await priceSearchNet(store, s, words, limit); }
+  catch (e) {
+    if (!offlineErr(e)) throw e;
+    const list = await localPriceSearch(s), hit = byAccent(list, s);
+    return (unaccent(s) !== s.toLowerCase() && hit === list ? [] : hit).slice(0, limit);
+  }
+}
+async function priceSearchNet(store: string, s: string, words: string[], limit: number): Promise<PriceItem[]> {
   const byName = words.map(w => `name_search.ilike.*${w}*`).join(',');
   const accented = unaccent(s) !== s.toLowerCase();
   const r = await supabase.from('price_items').select(PRICE_COLS).eq('store_id', store).or(`and(${byName}),ax_code.ilike.${words[0]}*`).order('name')

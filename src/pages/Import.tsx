@@ -293,7 +293,7 @@ function MasterImport({ store }: { store: string }) {
       setMsg(`Xong: điền tên Việt cho ${n} sản phẩm, cập nhật giá ${k.toLocaleString('vi-VN')} món để tra giá${fb.data ? `, gắn ${fb.data} mã vạch còn thiếu` : ''}.`
         + (prune ? '' : ` Cảnh báo: file có ít món hơn hẳn bảng giá hiện có (${had.toLocaleString('vi-VN')}) nên KHÔNG xóa món cũ. Kiểm lại file có đủ không.`));
       setTodo(null); setPrices(null);
-      refreshSnapshot(store);
+      refreshSnapshot(store, true);   // kèm bảng giá trên máy (tra giá khi mất mạng) lấy bản mới
     } catch (e: any) { setMsg('Lỗi khi ghi (chọn lại file để làm tiếp): ' + e.message); }
     setBusy(false);
   }
