@@ -80,3 +80,48 @@
 @media (prefers-reduced-motion: reduce) {
   :root[data-ui="ios"] button, :root[data-ui="ios"] button:active { transition: none; transform: none; }
 }
+
+/* ---------- Đợt 2: cho khác hẳn bản cũ ---------- */
+/* Tiêu đề lớn kiểu iOS (Large Title) trên thanh trên. */
+:root[data-ui="ios"] header.top { min-height: calc(64px + env(safe-area-inset-top)); }
+:root[data-ui="ios"] header.top h1 { font-size: 30px; font-weight: 800; letter-spacing: -.025em; }
+:root[data-ui="ios"] .tgrp-h { top: calc(64px + env(safe-area-inset-top)); }
+:root[data-ui="ios"] h2.title { font-size: 28px; font-weight: 800; letter-spacing: -.025em; }
+
+/* Nút phụ kiểu "tinted" của iOS: nền xanh nhạt, chữ xanh (bản cũ: xám). Nút chính xanh đặc giữ nguyên. */
+/* :where() giữ độ ưu tiên thấp như "button" của bản cũ: các nút riêng (.seg, .chips, thanh tab, .pri…) vẫn theo luật của chúng. */
+:where(:root[data-ui="ios"]) button, :where(:root[data-ui="ios"]) .btnlike { background: var(--acc-soft); color: var(--acc-ink); font-weight: 600; }
+:root[data-ui="ios"] .stepper button { background: var(--surface-2); color: var(--acc-ink); }
+:root[data-ui="ios"] button.pri { box-shadow: 0 4px 14px rgba(0, 122, 255, .3); }
+:root[data-ui="ios"] button.ghost { color: var(--acc-ink); font-weight: 600; }
+
+/* Thanh tab: nút Thêm lô nằm phẳng trong thanh (iOS không có nút nổi lồi lên), chữ nhỏ gọn. */
+:root[data-ui="ios"] nav.tabs > button.add .disc { width: 46px; height: 46px; margin-top: 0; border-radius: 15px; box-shadow: none; }
+:root[data-ui="ios"] nav.tabs > button[aria-current="page"] svg { stroke-width: 2.4; }
+
+/* Ô đếm Hôm nay kiểu widget: nền thẻ, chấm màu + số màu (bản cũ: cả ô tô màu). */
+:root[data-ui="ios"] .tile { position: relative; background: var(--surface); color: var(--ink); border: 1.5px solid transparent; padding: 10px 9px; min-height: 78px; }
+:root[data-ui="ios"][data-theme="light"] .tile { box-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 2px 10px rgba(0, 0, 0, .05); }
+:root[data-ui="ios"] .tile b { color: var(--tone); font-size: 28px; }
+:root[data-ui="ios"] .tile span { color: var(--mute); font-weight: 600; font-size: 12.5px; }
+:root[data-ui="ios"] .tile::after { content: ""; position: absolute; top: 12px; right: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--tone); }
+:root[data-ui="ios"] .tile[aria-pressed="true"] { border-color: var(--tone); background: var(--soft); }
+:root[data-ui="ios"] .tile.zero b, :root[data-ui="ios"] .tile.zero::after { color: var(--mute); background-color: transparent; }
+:root[data-ui="ios"] .tile.zero::after { background: var(--line-strong); }
+
+/* Đầu nhóm: thẻ màu nền, chữ màu việc, số trong viên tròn. */
+:root[data-ui="ios"] .tgrp-h { background: linear-gradient(var(--surface), var(--surface)), var(--bg); color: var(--ink); box-shadow: inset 4px 0 0 var(--tone); }
+:root[data-ui="ios"] .tgrp-n { background: var(--soft); color: var(--tone); }
+
+/* Tiêu đề mục kiểu bảng nhóm iOS: chữ nhỏ in hoa, xám. */
+:root[data-ui="ios"] .sec h2, :root[data-ui="ios"] .sec h3 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); }
+:root[data-ui="ios"] .panel h2 { font-size: 17px; font-weight: 700; }
+:root[data-ui="ios"] .summary { font-size: 15px; }
+
+/* Ô tìm: viên thuốc xám kiểu thanh tìm iOS. */
+:root[data-ui="ios"] input[type="search"], :root[data-ui="ios"] .search > input { border-radius: 12px; min-height: 42px; background: rgba(118, 118, 128, .24); }
+:root[data-ui="ios"][data-theme="light"] input[type="search"], :root[data-ui="ios"][data-theme="light"] .search > input { background: rgba(118, 118, 128, .12); }
+
+/* Viên chip lọc: nền xám, đang chọn đặc xanh. */
+:root[data-ui="ios"] .chips button { background: var(--surface); border-color: transparent; color: var(--ink-2); }
+:root[data-ui="ios"] .chips button[aria-pressed="true"] { background: var(--acc); color: #fff; }
