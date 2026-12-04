@@ -23,7 +23,7 @@ import Icon, { type IconName } from './components/Icon.tsx';
 import { clearLocal, isNet, startSync, useSync } from './lib/offline.ts';
 import { syncPush } from './components/PushToggle.tsx';
 import { ask } from './components/Ask.tsx';
-import { getTheme, setTheme, type Theme } from './lib/theme.ts';
+import { getTheme, getUi, setTheme, setUi, type Theme, type Ui } from './lib/theme.ts';
 
 const MEMBER_KEY = 'hsd.member';
 const cachedMember = (uid?: string): Member | null => {
@@ -239,13 +239,19 @@ function ChangePw() {
 // Giao diện sáng / tối, lưu riêng trên máy này.
 function ThemePick() {
   const [t, setT] = useState<Theme>(getTheme);
+  const [u, setU] = useState<Ui>(getUi);
   return (
     <div className="panel">
       <div className="row"><Icon name="sun" size={22} /><div className="grow">Giao diện</div></div>
-      <div className="seg" role="group" aria-label="Giao diện">
+      <div className="seg" role="group" aria-label="Sáng hoặc tối">
         {([['auto', 'Theo máy'], ['light', 'Sáng'], ['dark', 'Tối']] as [Theme, string][]).map(([k, label]) =>
           <button key={k} aria-pressed={t === k} onClick={() => { setTheme(k); setT(k); }}>{label}</button>)}
       </div>
+      <div className="seg" role="group" aria-label="Kiểu giao diện">
+        {([['classic', 'Cổ điển'], ['ios', 'Mới (kiểu iPhone)']] as [Ui, string][]).map(([k, label]) =>
+          <button key={k} aria-pressed={u === k} onClick={() => { setUi(k); setU(k); }}>{label}</button>)}
+      </div>
+      <p className="note">Kiểu giao diện chỉ đổi trên máy này, các chức năng giữ nguyên.</p>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { actionFor, type Action } from '../lib/action.ts';
 import { daysLeft, fmt, whoLine } from '../lib/dates.ts';
 import { LotsLoading, type LotRow } from '../components/Lot.tsx';
 import Icon from '../components/Icon.tsx';
+import { ask } from '../components/Ask.tsx';
 
 type Tone = 'bad' | 'ret' | 'disc' | 'pick';
 type Tile = 'over' | 'ret' | 'disc' | 'pick';
@@ -39,6 +40,7 @@ export default function Today({ member, rev, onHistory }: { member: Member; rev?
   const [open, setOpen] = useState<Set<string> | null>(null);       // null: mặc định (nhóm quá hạn mở sẵn)
   const [row, setRow] = useState<string | null>(null);              // lô đang mở nút
   const search = useLotSearch();
+  const [sel, setSel] = useState<{ group: string; ids: Set<string> } | null>(null);   // chế độ chọn nhiều (chỉ khi bấm "Chọn nhiều")
 
   const load = () => loadBatches(store, {}).then(d => { setErr(''); setLots(d); }, (e: Error) => setErr(e.message));
   useEffect(() => { load(); return onResume(load); }, [store, rev]);
@@ -47,6 +49,7 @@ export default function Today({ member, rev, onHistory }: { member: Member; rev?
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t); } }, [toast]);
   useEffect(() => { try { localStorage.setItem(BY_KEY, by); } catch { /* */ } }, [by]);
   useEffect(() => setOpen(null), [by, tile, search.active]);
+  useEffect(() => setSel(null), [by, tile, zone, search.q]);   // đổi bộ lọc: bỏ các lô đang chọn
 
   const busy = useRef(new Set<string>());                                   // chặn bấm đúp
   async function mark(l: LotRow, status: string, undoable = true) {
@@ -60,6 +63,31 @@ export default function Today({ member, rev, onHistory }: { member: Member; rev?
       setToast({ text: `${DONE[status]}: ${pname(l.products)}`, undo: undoable ? () => { setToast(null); mark({ ...l, status }, prev, false); } : undefined });
     } catch (e: any) { const m = 'Chưa lưu được: ' + e.message; await load(); setErr(m); }
     busy.current.delete(l.id);
+  }
+
+  // Xử lý cả nhóm lô đã chọn: hỏi lại, đổi lần lượt (chạy được khi mất mạng), một nút Hoàn tác cho cả đợt.
+  async function markMany(items: Item[], status: string, label: string) {
+    const ls = items.map(x => x.l).filter(l => !busy.current.has(l.id));
+    if (!ls.length || !await ask({ title: `${label} ${ls.length} lô?`, body: ls.slice(0, 8).map(l => `• ${pname(l.products)} · SL ${l.qty}`).join('\n') + (ls.length > 8 ? `\n… và ${ls.length - 8} lô khác` : ''), ok: label })) return;
+    setSel(null); setRow(null);
+    const prev = new Map(ls.map(l => [l.id, l.status]));
+    ls.forEach(l => busy.current.add(l.id));
+    setLots(xs => xs && xs.map(x => prev.has(x.id) ? { ...x, status } : x));
+    let ok = 0;
+    try {
+      for (const l of ls) {
+        await updateBatchOffline(store, l.id, { status }, status, { status: l.status }, undefined, l.updated_at);
+        ok++;
+      }
+    } catch (e: any) { ls.forEach(l => busy.current.delete(l.id)); await load(); setErr(`Đã lưu ${ok}/${ls.length} lô, phần còn lại chưa lưu được: ${e.message}`); return; }
+    ls.forEach(l => busy.current.delete(l.id));
+    const done = ls.slice(0, ok);
+    setToast({ text: `${DONE[status]}: ${ok} lô`, undo: async () => {
+      setToast(null);
+      setLots(xs => xs && xs.map(x => prev.has(x.id) ? { ...x, status: prev.get(x.id)! } : x));
+      try { for (const l of done) await updateBatchOffline(store, l.id, { status: prev.get(l.id)! }, 'undo', { status }, undefined, l.updated_at); }
+      catch (e: any) { await load(); setErr('Chưa hoàn tác hết: ' + e.message); }
+    } });
   }
 
   if (!lots || !terms) return err ? <p className="msg bad">{err}</p> : <LotsLoading />;
@@ -161,6 +189,10 @@ export default function Today({ member, rev, onHistory }: { member: Member; rev?
       )}
       {view.map(g => {
         const on = isOpen(g);
+        const picking = sel?.group === g.key, chosen = picking ? g.items.filter(x => sel!.ids.has(x.l.id)) : [];
+        // Nút chung cho các lô đã chọn: chỉ những việc lô nào cũng làm được (không gộp "Hoàn tác").
+        const common = chosen.length ? chosen[0].btns.filter(([st]) => st !== 'on_shelf' && chosen.every(x => x.btns.some(([s2]) => s2 === st))) : [];
+        const flip = (id: string) => setSel(cur => { const ids = new Set(cur?.ids); ids.has(id) ? ids.delete(id) : ids.add(id); return { group: g.key, ids }; });
         return (
           <section className={`tgrp ${g.tone}`} key={g.key}>
             <button className="tgrp-h" aria-expanded={!!on} onClick={() => toggle(g)}>
@@ -170,12 +202,27 @@ export default function Today({ member, rev, onHistory }: { member: Member; rev?
               <Icon name="chev" size={18} />
             </button>
             {on && g.note && <p className="note">{g.note}</p>}
+            {on && write && g.items.length >= 2 && (
+              <div className="selbar">
+                {!picking ? <button className="ghost sm" onClick={() => { setRow(null); setSel({ group: g.key, ids: new Set() }); }}><Icon name="check" size={16} />Chọn nhiều</button> : <>
+                  <span className="grow num">Đã chọn {chosen.length}/{g.items.length}</span>
+                  <button className="ghost sm" onClick={() => setSel({ group: g.key, ids: chosen.length === g.items.length ? new Set() : new Set(g.items.map(x => x.l.id)) })}>{chosen.length === g.items.length ? 'Bỏ chọn' : 'Chọn tất cả'}</button>
+                  <button className="ghost sm" onClick={() => setSel(null)}>Xong</button>
+                </>}
+              </div>
+            )}
             {on && (
               <div className="list">
                 {g.items.map(x => (
-                  <TodayRow key={x.l.id} x={x} by={by} open={row === x.l.id} write={write}
-                    onToggle={() => setRow(row === x.l.id ? null : x.l.id)} onMark={s => mark(x.l, s)} />
+                  <TodayRow key={x.l.id} x={x} by={by} open={!picking && row === x.l.id} write={write} checked={picking ? sel!.ids.has(x.l.id) : undefined}
+                    onToggle={() => picking ? flip(x.l.id) : setRow(row === x.l.id ? null : x.l.id)} onMark={s => mark(x.l, s)} />
                 ))}
+              </div>
+            )}
+            {on && picking && chosen.length > 0 && (
+              <div className="actions selacts">
+                {common.length ? common.map(([st, label, pri]) => <button key={st} className={`sm ${pri ? 'pri' : ''}`} onClick={() => markMany(chosen, st, label)}>{label} ({chosen.length})</button>)
+                  : <p className="note">Các lô đã chọn không có việc chung, chọn lô cùng loại việc.</p>}
               </div>
             )}
           </section>
@@ -193,13 +240,14 @@ export default function Today({ member, rev, onHistory }: { member: Member; rev?
   );
 }
 
-function TodayRow({ x, by, open, write, onToggle, onMark }: { x: Item; by: By; open: boolean; write: boolean; onToggle: () => void; onMark: (s: string) => void }) {
+function TodayRow({ x, by, open, write, checked, onToggle, onMark }: { x: Item; by: By; open: boolean; write: boolean; checked?: boolean; onToggle: () => void; onMark: (s: string) => void }) {
   const p = x.l.products, shelf = x.l.shelves?.name ?? 'Chưa gắn kệ', vendor = p.vendors?.name || p.vendors?.code;
   const where = by === 'ke' ? (vendor ?? '') : shelf, who = whoLine(x.l, useNames());
   return (
     <div className="li">
-      <button className="trow" aria-expanded={open} onClick={onToggle}>
-        <span className={`kdot ${x.tone}`} aria-hidden="true" />
+      <button className="trow" aria-expanded={checked === undefined ? open : undefined} aria-pressed={checked} onClick={onToggle}>
+        {checked === undefined ? <span className={`kdot ${x.tone}`} aria-hidden="true" />
+          : <span className={`kbox ${checked ? 'on' : ''}`} aria-hidden="true">{checked && <Icon name="check" size={14} />}</span>}
         <span className="trow-txt">
           <span className="trow-name">{pname(p)}</span>
           <span className={`trow-meta ${x.tone}`}>{x.meta}{where && <span className="mute"> · {where}</span>}</span>

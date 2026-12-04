@@ -308,6 +308,12 @@ details.more > :not(summary) + * { margin-top: 10px; }
 .trow[aria-expanded="true"] { background: var(--surface-2); }
 .kdot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--mute); }
 .kdot.bad { background: var(--bad); } .kdot.ret { background: var(--ret); } .kdot.disc { background: var(--disc); } .kdot.pick { background: var(--pick); }
+/* Hôm nay: chọn nhiều lô trong một nhóm. Thanh nút chung dính đáy màn (trên thanh tab) để chọn xong bấm luôn. */
+.selbar { display: flex; align-items: center; gap: 4px; min-height: 40px; margin-top: 6px; font-size: 14.5px; color: var(--ink-2); }
+.selbar > button:first-child { padding-left: 4px; }
+.selacts { position: sticky; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 8px); z-index: 2; margin-top: 8px; padding: 10px; border-radius: var(--r); background: var(--surface); box-shadow: var(--shadow); }
+.kbox { display: grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 50%; border: 1.5px solid var(--line-strong); color: var(--on-acc); }
+.kbox.on { background: var(--acc); border-color: var(--acc); }
 .trow-txt { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
 .trow-name { font-size: 15.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trow-meta { white-space: normal; font-size: 13px; font-weight: 550; font-variant-numeric: tabular-nums; }

@@ -3,6 +3,7 @@ import App from './App.tsx';
 import { AskHost } from './components/Ask.tsx';
 import { applyTheme } from './lib/theme.ts';
 import './style.css';
+import './ios-theme.css';
 
 applyTheme();
 createRoot(document.getElementById('root')!).render(<><App /><AskHost /></>);

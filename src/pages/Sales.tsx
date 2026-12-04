@@ -1,9 +1,10 @@
 // Hàng bán chạy: ước lượng từ các file tồn kho đã nhập (tồn giảm giữa 2 lần nhập ≈ đã bán; tồn tăng = nhập hàng, bỏ qua).
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { supabase, type Member } from '../supabase.ts';
 import { fetchAll, isNet } from '../lib/offline.ts';
 import { saveXlsx } from '../lib/xlsxSave.ts';
 import Icon from '../components/Icon.tsx';
+import { unaccent } from '../lib/cadencia.ts';
 
 interface Row { product_id: string; ax_code: string | null; name: string; name_vi: string | null; vendor: string | null; stock: number | null; sold: number; span: number }
 type Tab = 'top' | 'low' | 'slow';
@@ -23,17 +24,29 @@ export default function Sales({ member }: { member: Member }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
+  const [vend, setVend] = useState('');       // lọc 1 NCC ('' = tất cả)
+  const [q, setQ] = useState('');
 
   useEffect(() => {
     let live = true;
     setRows(null); setErr('');
-    fetchAll<Row>((a, b) => supabase.rpc('sales_report', { p_store: store, p_days: days }).range(a, b))
-      .then(r => live && setRows(r.map(x => ({ ...x, sold: Number(x.sold), stock: x.stock == null ? null : Number(x.stock) }))))
+    // 1 lần gọi (039). Máy chủ chưa có hàm mới thì quay về cách phân trang cũ.
+    Promise.resolve(supabase.rpc('sales_report_json', { p_store: store, p_days: days })).then(({ data, error }) => {
+      if (!error) return (data as unknown[][]).map(([product_id, ax_code, name, name_vi, vendor, stock, sold, span]) =>
+        ({ product_id, ax_code, name, name_vi, vendor, stock, sold, span }) as Row);
+      if (isNet(error) || !/sales_report_json|PGRST202|schema cache/i.test(error.message + (error as any).code)) throw error;
+      return fetchAll<Row>((a, b) => supabase.rpc('sales_report', { p_store: store, p_days: days }).range(a, b));
+    })
+      .then(r => live && setRows(r.map(x => ({ ...x, sold: Number(x.sold), stock: x.stock == null ? null : Number(x.stock), span: Number(x.span) }))))
       .catch(e => live && setErr(isNet(e) ? 'Đang mất mạng: báo cáo cần có mạng.' : 'Lỗi: ' + e.message));
     return () => { live = false; };
   }, [days, store]);
 
-  const all = rows ?? [], span = Math.min(days, Math.max(0, ...all.map(r => r.span)));
+  const vendors = useMemo(() => [...new Set((rows ?? []).map(r => r.vendor).filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b, 'vi')), [rows]);
+  const key = unaccent(q.trim());
+  const all = (rows ?? []).filter(r => (!vend || r.vendor === vend)
+    && (!key || unaccent(`${r.name} ${r.name_vi ?? ''} ${r.ax_code ?? ''} ${r.vendor ?? ''}`).includes(key)));
+  const span = Math.min(days, Math.max(0, ...(rows ?? []).map(r => r.span)));
   const list = tab === 'top' ? all.filter(r => r.sold > 0 && r.span >= MIN_SPAN).sort((a, b) => rate(b) - rate(a)).slice(0, 100)
     : tab === 'low' ? all.filter(r => r.span >= MIN_SPAN && rate(r) >= 1 && cover(r) < COVER).sort((a, b) => cover(a) - cover(b) || rate(b) - rate(a))
     : all.filter(r => r.sold === 0 && (r.stock ?? 0) > 0 && r.span >= COVER).sort((a, b) => (b.stock ?? 0) - (a.stock ?? 0));
@@ -47,7 +60,8 @@ export default function Sales({ member }: { member: Member }) {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), 'Bao cao');
     const name = { top: 'ban-chay', low: 'sap-het', slow: 'ban-cham' }[tab];
-    await saveXlsx(wb, `${name}-${days}ngay-${vnDay()}.xlsx`);
+    const tag = vend ? '-' + unaccent(vend).replace(/\b(cong ty|cty|tnhh|co phan|cp)\b/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) : '';
+    await saveXlsx(wb, `${name}${tag}-${days}ngay-${vnDay()}.xlsx`);
     } finally { setSaving(false); }
   }
 
@@ -61,6 +75,15 @@ export default function Sales({ member }: { member: Member }) {
       <div className="seg" role="group" aria-label="Loại báo cáo">
         {([['top', 'Bán chạy'], ['low', 'Sắp hết'], ['slow', 'Bán chậm']] as [Tab, string][]).map(([k, t]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{t}</button>)}
       </div>
+      {rows && rows.length > 0 && (
+        <div className="row">
+          <select className="grow" aria-label="Lọc theo nhà cung cấp" value={vend} onChange={e => setVend(e.target.value)}>
+            <option value="">Tất cả NCC</option>
+            {vendors.map(v => <option key={v} value={v}>{v}</option>)}
+          </select>
+        </div>
+      )}
+      {rows && rows.length > 0 && <input type="search" aria-label="Lọc theo tên, mã AX hoặc NCC" placeholder="Lọc theo tên, mã AX hoặc NCC" value={q} onChange={e => setQ(e.target.value)} />}
       {err && <p className="note bad">{err}</p>}
       {!rows && !err && <p className="note">Đang tính…</p>}
       {rows && span < COVER && <p className="note warn">Mới có số liệu {span} ngày, cần nhập file tồn kho đều đặn khoảng 1–2 tuần thì báo cáo mới chính xác.</p>}
