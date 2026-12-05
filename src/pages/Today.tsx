@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { canWrite, type Member } from '../supabase.ts';
+import { supabase, canWrite, type Member } from '../supabase.ts';
 import { pname, useNames, useShelves, useTerms, useZones, zoneFilter } from '../lib/db.ts';
 import ZoneChips from '../components/ZoneChips.tsx';
 import LotSearchBar, { useLotSearch } from '../components/LotSearch.tsx';
 import { loadBatches, onResume, updateBatchOffline, useSync } from '../lib/offline.ts';
 import { actionFor, type Action } from '../lib/action.ts';
+import { forecast, reconMeta, slowMeta, type FcData } from '../lib/forecast.ts';
+import { STAT_DAYS } from '../lib/order.ts';
 import { daysLeft, fmt, whoLine } from '../lib/dates.ts';
 import { LotsLoading, type LotRow } from '../components/Lot.tsx';
 import Icon from '../components/Icon.tsx';
@@ -33,6 +35,7 @@ export default function Today({ member, rev, onHistory }: { member: Member; rev?
   const mine = member.zones ?? [];
   const [zone, setZone] = useState(mine.length ? 'mine' : 'all');
   const [lots, setLots] = useState<LotRow[] | null>(null);
+  const [fc, setFc] = useState<Map<string, FcData> | null>(null);   // dự báo bán kịp hạn: lỗi/mất mạng thì ẩn, không chặn màn
   const [err, setErr] = useState('');
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const [tile, setTile] = useState<Tile | null>(null);
@@ -42,7 +45,18 @@ export default function Today({ member, rev, onHistory }: { member: Member; rev?
   const search = useLotSearch();
   const [sel, setSel] = useState<{ group: string; ids: Set<string> } | null>(null);   // chế độ chọn nhiều (chỉ khi bấm "Chọn nhiều")
 
-  const load = () => loadBatches(store, {}).then(d => { setErr(''); setLots(d); }, (e: Error) => setErr(e.message));
+  // Dự báo cần mạng: lỗi thì bỏ qua, màn Hôm nay vẫn hiện lô như cũ.
+  const loadFc = () => Promise.resolve(supabase.rpc('lot_forecast', { p_store: store, p_days: STAT_DAYS })).then(({ data, error }) => {
+    if (error || !Array.isArray(data)) return setFc(null);
+    setFc(new Map((data as [string, number | null, string | null, number | null, number | null][]).map(([id, stock, at, sold, span]) => [id, {
+      stock: stock == null ? null : Number(stock), stockAt: at ?? null,
+      sold: sold == null ? null : Number(sold), span: span == null ? null : Number(span),
+    }])));
+  }, () => setFc(null));
+  const load = () => {
+    loadFc();
+    return loadBatches(store, {}).then(d => { setErr(''); setLots(d); }, (e: Error) => setErr(e.message));
+  };
   useEffect(() => { load(); return onResume(load); }, [store, rev]);
   const { failed } = useSync();
   useEffect(() => { if (failed.length) load(); }, [failed.length]);   // máy chủ từ chối thay đổi gửi sau: tải lại cho màn đúng thật
@@ -92,7 +106,8 @@ export default function Today({ member, rev, onHistory }: { member: Member; rev?
 
   if (!lots || !terms) return err ? <p className="msg bad">{err}</p> : <LotsLoading />;
   const inZone = zoneFilter(zone, mine, shelves);
-  const base = lots.filter(inZone).map(l => ({ l, a: actionFor(l, l.products, terms) }));
+  const all = lots.map(l => ({ l, a: actionFor(l, l.products, terms) }));
+  const base = all.filter(x => inZone(x.l));
   const expired = (l: LotRow) => l.expiry_note !== 'action_date' && daysLeft(l.expiry_date) < 0;
   const open0 = base.filter(x => x.l.status === 'on_shelf' && !expired(x.l));
   const left = (x: { a: Action }) => daysLeft(x.a.date);
@@ -123,16 +138,34 @@ export default function Today({ member, rev, onHistory }: { member: Member; rev?
     items: open0.filter(x => x.a.kind === 'discount' && x.a.label && (daysLeft(x.l.expiry_date) <= 120 || x.a.needMfg) && !shownIds.has(x.l.id)).sort(byDate)
       .map(mk('disc', () => [SOLD], x => `HSD ${fmt(x.l.expiry_date)} · tạm giảm giá từ ${fmt(x.a.date)}`)),
     note: 'App đang tạm tính dán giảm giá trước HSD 45 ngày. Nếu NCC cho trả hàng, quản trị viên đặt điều khoản (mở sản phẩm hoặc Khác → Điều khoản) để không lỡ hạn báo trả.' });
+  // Gồm cả lô vừa vào nhóm "unclear" (bộ lọc của chính nhóm unclear vẫn dùng shownIds cũ).
+  const shownAll = new Set(groups.flatMap(g => g.items.map(x => x.l.id)));
+  // Dự báo (cần mạng): lô ghi nhiều hơn tồn D365, và lô với tốc độ bán hiện tại sẽ còn dư khi tới mốc.
+  if (fc) {
+    // Dự báo phải tính trên mọi lô của cửa hàng (tồn D365 và số bán là toàn cửa hàng), rồi mới lọc theo khu đang xem.
+    const f = forecast(all, fc, new Date(), shownAll);
+    const actOf = new Map(all.map(x => [x.l.id, x.a]));
+    const recon = f.recon.filter(r => inZone(r.l)), slow = f.slow.filter(s => inZone(s.l));
+    if (recon.length) groups.push({ key: 'recon', title: 'Lô nhiều hơn tồn kho (có thể đã bán)', tone: 'disc', tile: 'disc',
+      items: recon.map((r): Item => ({ l: r.l, a: actOf.get(r.l.id)!, tone: 'disc', btns: r.maybeSold ? [['sold_out', 'Bán hết', true] as Btn] : [SOLD], meta: reconMeta(r) })),
+      note: 'Số lô ghi trong app nhiều hơn tồn D365 (file tồn ≤ 3 ngày). App đoán lô HSD sớm nhất đã bán trước; kiểm trên kệ rồi bấm Bán hết hoặc sửa số lượng.' });
+    if (slow.length) groups.push({ key: 'slowsell', title: 'Có thể không bán kịp (60 ngày tới)', tone: 'disc', tile: 'disc',
+      items: slow.map((s): Item => ({ l: s.l, a: actOf.get(s.l.id)!, tone: 'disc', btns: [SOLD], meta: slowMeta(s) })),
+      note: 'Ước tính từ số bán 14 ngày (file tồn kho). Lô HSD sớm được tính bán trước.' });
+  }
 
   const found = groups.map(g => ({ ...g, items: g.items.filter(x => search.match(x.l)) }));
-  const count = (t: Tile) => found.filter(g => g.tile === t && g.key !== 'unclear').reduce((n, g) => n + g.items.length, 0);
+  const count = (t: Tile) => found.filter(g => g.tile === t && g.key !== 'unclear' && !HINT.includes(g.key)).reduce((n, g) => n + g.items.length, 0);
   const total = found.reduce((n, g) => n + g.items.length, 0);
-  const picked = found.filter(g => g.items.length && (!tile || g.tile === tile));
+  // Đang lọc theo 1 ô đếm: bỏ 2 nhóm gợi ý để số trên ô khớp danh sách.
+  const picked = found.filter(g => g.items.length && !(tile && HINT.includes(g.key)) && (!tile || g.tile === tile));
 
-  // Gom lại theo NCC hoặc kệ: giữ màu việc trên từng dòng.
+  // Gom lại theo NCC hoặc kệ: giữ màu việc trên từng dòng. Mỗi lô chỉ 1 dòng, lấy nhóm đứng trước trong picked.
   const view: Group[] = by === 'viec' ? picked : (() => {
-    const m = new Map<string, Item[]>();
-    for (const x of picked.flatMap(g => g.items)) {
+    const m = new Map<string, Item[]>(), seen = new Set<string>();
+    for (const g of picked) for (const x of g.items) {
+      if (seen.has(x.l.id)) continue;
+      seen.add(x.l.id);
       const k = by === 'ncc' ? (x.l.products.vendors?.name || x.l.products.vendors?.code || 'Chưa có NCC') : (x.l.shelves?.name ?? 'Chưa gắn kệ');
       m.set(k, [...(m.get(k) ?? []), x]);
     }
@@ -152,10 +185,11 @@ export default function Today({ member, rev, onHistory }: { member: Member; rev?
   };
   const today = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
   const allTodo = groups.reduce((n, g) => n + g.items.length, 0);
+  const todo = groups.filter(g => !HINT.includes(g.key)).reduce((n, g) => n + g.items.length, 0);
 
   return (
     <>
-      <p className="summary">{today.charAt(0).toUpperCase() + today.slice(1)}{allTodo > 0 && <> · <b>{allTodo}</b> lô cần xử lý</>}</p>
+      <p className="summary">{today.charAt(0).toUpperCase() + today.slice(1)}{todo > 0 && <> · <b>{todo}</b> lô cần xử lý</>}</p>
       {allTodo > 0 && <LotSearchBar q={search.q} setQ={search.setQ} />}
       <ZoneChips zones={zones} mine={mine} value={zone} onChange={setZone} />
       {err && <p className="msg bad">{err}</p>}
@@ -214,8 +248,8 @@ export default function Today({ member, rev, onHistory }: { member: Member; rev?
             {on && (
               <div className="list">
                 {g.items.map(x => (
-                  <TodayRow key={x.l.id} x={x} by={by} open={!picking && row === x.l.id} write={write} checked={picking ? sel!.ids.has(x.l.id) : undefined}
-                    onToggle={() => picking ? flip(x.l.id) : setRow(row === x.l.id ? null : x.l.id)} onMark={s => mark(x.l, s)} />
+                  <TodayRow key={x.l.id} x={x} by={by} open={!picking && row === `${g.key}:${x.l.id}`} write={write} checked={picking ? sel!.ids.has(x.l.id) : undefined}
+                    onToggle={() => picking ? flip(x.l.id) : setRow(row === `${g.key}:${x.l.id}` ? null : `${g.key}:${x.l.id}`)} onMark={s => mark(x.l, s)} />
                 ))}
               </div>
             )}
@@ -280,3 +314,5 @@ function TodayRow({ x, by, open, write, checked, onToggle, onMark }: { x: Item; 
 const retBtns = (x: { a: Action }): Btn[] => [['return_notified', 'Đã báo trả', true], ...(x.a.kind === 'reminder' ? [['discounted', 'Đã dán giảm giá'] as Btn] : []), SOLD];
 // Lên kệ kiểm thì hàng đã bán hết: bỏ lô khỏi danh sách.
 const SOLD: Btn = ['sold_out', 'Bán hết'];
+// 2 nhóm chỉ là gợi ý: vẫn hiện trong danh sách nhưng không tính vào 4 ô đếm và dòng "N lô cần xử lý".
+const HINT = ['recon', 'slowsell'];

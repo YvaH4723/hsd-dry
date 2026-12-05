@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { parseTerm, resolveVendors } from '../src/lib/terms.ts';
 import { barcodesOf, diffCatalog, mapRow, unaccent } from '../src/lib/cadencia.ts';
 import { addShelfLife, daysLeft, parseDmy, whoLine } from '../src/lib/dates.ts';
-import { actionFor, indexTerms } from '../src/lib/action.ts';
+import { actionFor, indexTerms, type Action } from '../src/lib/action.ts';
+import { forecast, slowMeta } from '../src/lib/forecast.ts';
 import { applyOutbox, type Op } from '../src/lib/offline.ts';
 
 // Quy tắc nghiệp vụ trong kế hoạch
@@ -195,6 +196,114 @@ console.log('Quy tắc: OK');
   assert.equal(gridRow(smear), '8935149551002');
   assert.equal(gridRow([...smear].reverse()), null);   // chiều ngược: không đoán
   console.log('ean ok');
+}
+// Dự báo bán kịp hạn + đối soát tồn D365 (migration 040). today cố định để không phụ thuộc ngày chạy.
+{
+  const T = new Date(2026, 11, 5);                         // 05/12/2026
+  const lot = (id: string, qty: number, expiry: string, a: Action, status = 'on_shelf', expiryNote: string | null = null) =>
+    ({ l: { id, qty, expiry_date: expiry, status, expiry_note: expiryNote, products: { id: 'P' } }, a });
+  const watch = (date: string): Action => ({ kind: 'watch', date });
+  const stat = (sold: number | null, span: number | null, stock: number | null = null, stockAt: string | null = null) =>
+    new Map([['P', { stock, stockAt, sold, span }]]);
+
+  // a) 1 lô 10 cái, 1/ngày, mốc còn 20 ngày: bán kịp.
+  assert.equal(forecast([lot('a', 10, '2026-12-25', watch('2026-12-25'))], stat(14, 14), T).slow.length, 0);
+  // b) 30 cái: dư 10.
+  {
+    const r = forecast([lot('b', 30, '2026-12-25', watch('2026-12-25'))], stat(14, 14), T);
+    assert.equal(r.slow.length, 1); assert.equal(r.slow[0].left, 10); assert.equal(r.slow[0].rate, 1);
+  }
+  // c) FEFO: A 10 cái còn 10 ngày, B 10 cái còn 15 ngày, 1/ngày → A bán hết, B dư 5.
+  {
+    const r = forecast([lot('A', 10, '2026-12-15', watch('2026-12-15')), lot('B', 10, '2026-12-20', watch('2026-12-20'))], stat(14, 14), T);
+    assert.deepEqual(r.slow.map(s => [s.l.id, s.left]), [['B', 5]]);
+  }
+  // d) span 2 ngày: chưa đủ số liệu, không xét sản phẩm.
+  assert.equal(forecast([lot('d', 30, '2026-12-25', watch('2026-12-25'))], stat(2, 2), T).slow.length, 0);
+  // e) đối soát: lô ghi 13, tồn D365 6 → A (5) có thể đã bán hết, B còn ước tính 6.
+  {
+    const r = forecast([lot('A', 5, '2026-12-10', watch('2026-12-10')), lot('B', 8, '2026-12-20', watch('2026-12-20'))],
+      stat(null, null, 6, '2026-12-05T00:00:00'), T);
+    assert.deepEqual(r.recon.map(x => [x.l.id, x.maybeSold, x.est ?? null]), [['A', true, null], ['B', false, 6]]);
+    assert.equal(r.recon[0].lotSum, 13); assert.equal(r.recon[0].stock, 6);
+  }
+  // f) file tồn cách 5 ngày: không đối soát.
+  {
+    const r = forecast([lot('A', 5, '2026-12-10', watch('2026-12-10')), lot('B', 8, '2026-12-20', watch('2026-12-20'))],
+      stat(null, null, 6, '2026-11-30T00:00:00'), T);
+    assert.equal(r.recon.length, 0);
+  }
+  // g) reminder bỏ qua; mốc đã qua bỏ qua; còn 61 ngày không báo; lô đã giảm giá dùng HSD làm mốc.
+  assert.equal(forecast([lot('r', 30, '2026-12-10', { kind: 'reminder', date: '2026-12-10' }, 'on_shelf', 'action_date')], stat(14, 14), T).slow.length, 0);
+  assert.equal(forecast([lot('p', 30, '2026-12-01', watch('2026-12-01'))], stat(14, 14), T).slow.length, 0);
+  assert.equal(forecast([lot('h', 100, '2027-02-04', watch('2027-02-04'))], stat(14, 14), T).slow.length, 0);
+  {
+    const r = forecast([lot('s', 40, '2027-01-04', { kind: 'return', date: '2026-12-20' }, 'discounted')], stat(14, 14), T);
+    assert.equal(r.slow.length, 1); assert.equal(r.slow[0].target, '2027-01-04');
+    assert.equal(r.slow[0].targetKind, 'hsd'); assert.equal(r.slow[0].left, 10);
+  }
+  // 1) đánh giá sau review: lô trước rời kệ theo ngày giảm giá (đã qua) nhưng cộng dồn tới HSD.
+  {
+    const r = forecast([lot('A', 10, '2027-01-18', { kind: 'discount', date: '2026-12-04' }), lot('B', 10, '2027-02-03', { kind: 'discount', date: '2026-12-20' })], stat(14, 14), T);
+    assert.deepEqual(r.slow.map(s => [s.l.id, s.left]), [['B', 5]]);
+  }
+  // 2) lô đã giảm giá dùng HSD làm mốc: D còn 70 ngày không báo nhưng cộng dồn 30 cho N.
+  {
+    const r = forecast([lot('D', 30, '2027-02-13', { kind: 'return', date: '2026-12-01' }, 'discounted'), lot('N', 30, '2027-03-05', { kind: 'discount', date: '2027-01-19' })], stat(14, 14), T);
+    assert.deepEqual(r.slow.map(s => [s.l.id, s.left]), [['N', 15]]);
+  }
+  // 3) lô trước chỉ bán được 10 cái trong 10 ngày: dư 20; lô sau không dư.
+  {
+    const r = forecast([lot('A', 30, '2026-12-15', watch('2026-12-15')), lot('B', 10, '2026-12-30', watch('2026-12-30'))], stat(14, 14), T);
+    assert.deepEqual(r.slow.map(s => [s.l.id, s.left]), [['A', 20]]);
+  }
+  // 4) báo trả: cộng dồn tới ngày báo trả, không phải tới HSD.
+  {
+    const r = forecast([lot('A', 30, '2027-01-30', { kind: 'return', date: '2026-12-15' }), lot('B', 25, '2027-02-05', { kind: 'return', date: '2026-12-30' })], stat(14, 14), T);
+    assert.deepEqual(r.slow.map(s => [s.l.id, s.left]), [['A', 20], ['B', 10]]);
+  }
+  // 5) lô chưa có HSD thật (action_date) không báo và không cộng dồn.
+  assert.equal(forecast([lot('R', 30, '2026-12-10', { kind: 'reminder', date: '2026-12-10' }, 'discounted', 'action_date'), lot('B', 10, '2026-12-15', watch('2026-12-15'))], stat(14, 14), T).slow.length, 0);
+  // 6) lô đã quá HSD không cộng dồn.
+  assert.equal(forecast([lot('X', 30, '2026-12-01', watch('2026-12-01')), lot('B', 10, '2026-12-15', watch('2026-12-15'))], stat(14, 14), T).slow.length, 0);
+  // 7) đối soát rồi dự báo cùng sản phẩm.
+  {
+    const r1 = forecast([lot('A', 5, '2026-12-10', watch('2026-12-10')), lot('B', 20, '2026-12-15', watch('2026-12-15'))],
+      stat(14, 14, 12, '2026-12-05T00:00:00'), T);
+    assert.deepEqual(r1.recon.map(x => [x.l.id, x.maybeSold, x.est ?? null]), [['A', true, null], ['B', false, 12]]);
+    assert.equal(r1.slow.length, 0);
+    const r2 = forecast([lot('A', 5, '2026-12-10', watch('2026-12-10')), lot('B', 20, '2026-12-15', watch('2026-12-15')), lot('C', 5, '2026-12-20', watch('2026-12-20'))],
+      stat(14, 14, 17, '2026-12-05T00:00:00'), T);
+    assert.deepEqual(r2.recon.map(x => [x.l.id, x.maybeSold, x.est ?? null]), [['A', true, null], ['B', false, 12]]);
+    assert.equal(r2.slow.length, 0);                         // before = 10, C không bị báo
+    const r3 = forecast([lot('A', 5, '2026-12-10', watch('2026-12-10')), lot('B', 20, '2026-12-15', watch('2026-12-15')), lot('C', 8, '2026-12-20', watch('2026-12-20'))],
+      stat(14, 14, 20, '2026-12-05T00:00:00'), T);
+    assert.deepEqual(r3.slow.map(s => [s.l.id, s.left]), [['C', 3]]);
+  }
+  // 8) lô đã hiện ở nhóm khác (shown): không báo nhưng vẫn cộng dồn cho lô sau.
+  {
+    const r = forecast([lot('A', 30, '2026-12-15', watch('2026-12-15')), lot('B', 10, '2026-12-20', watch('2026-12-20'))],
+      stat(14, 14), T, new Set(['A']));
+    assert.deepEqual(r.slow.map(s => [s.l.id, s.left]), [['B', 5]]);
+  }
+  // 9) biên: 0 và 60 ngày vẫn báo, 61 ngày không.
+  assert.equal(forecast([lot('x0', 100, '2026-12-05', watch('2026-12-05'))], stat(14, 14), T).slow.length, 1);
+  assert.equal(forecast([lot('x60', 100, '2027-02-03', watch('2027-02-03'))], stat(14, 14), T).slow.length, 1);
+  assert.equal(forecast([lot('x61', 100, '2027-02-04', watch('2027-02-04'))], stat(14, 14), T).slow.length, 0);
+  // 10) 0 cái bán: ghi đúng số ngày có số liệu.
+  {
+    const r = forecast([lot('z', 10, '2027-01-18', watch('2027-01-18'))], stat(0, 3), T);
+    assert.equal(r.slow.length, 1);
+    assert.ok(slowMeta(r.slow[0]).includes('3 ngày không bán được cái nào'));
+  }
+  // 11) lô qty 0 không vào nhóm đối soát.
+  {
+    const r = forecast([lot('A', 0, '2026-12-10', watch('2026-12-10')), lot('B', 8, '2026-12-20', watch('2026-12-20'))],
+      stat(null, null, 6, '2026-12-05T00:00:00'), T);
+    assert.deepEqual(r.recon.map(x => x.l.id), ['B']);
+    assert.equal(r.recon[0].est, 6);
+  }
+  console.log('forecast ok');
 }
 const [cadPath, conPath] = process.argv.slice(2);
 { const { byAccent } = await import('../src/lib/cadencia.ts');
