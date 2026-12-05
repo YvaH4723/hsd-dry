@@ -22,7 +22,7 @@
   --bad: #d70015; --bad-soft: rgba(255, 59, 48, .1);
   --warn: #a05a00; --warn-soft: rgba(255, 149, 0, .13);
   --ok: #248a3d; --ok-soft: rgba(52, 199, 89, .12);
-  --ret: #c93400; --ret-soft: rgba(255, 149, 0, .14);
+  --ret: #b95300; --ret-soft: rgba(255, 149, 0, .14);
   --disc: #8944ab; --disc-soft: rgba(175, 82, 222, .11);
   --pick: #0071a4; --pick-soft: rgba(50, 173, 230, .13);
   --shadow: 0 8px 28px rgba(0, 0, 0, .1);

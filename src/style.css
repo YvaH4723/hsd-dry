@@ -25,7 +25,7 @@
   --bad: #c62828; --bad-soft: rgba(220, 38, 38, .09);
   --warn: #9a5800; --warn-soft: rgba(217, 119, 6, .12);
   --ok: #15803d; --ok-soft: rgba(22, 163, 74, .10);
-  --ret: #c2410c; --ret-soft: rgba(234, 88, 12, .11);
+  --ret: #b45309; --ret-soft: rgba(234, 88, 12, .11);
   --disc: #6d28d9; --disc-soft: rgba(124, 58, 237, .10);
   --pick: #0f766e; --pick-soft: rgba(13, 148, 136, .11);
   --shadow: 0 6px 20px rgba(15, 23, 42, .12);
@@ -209,6 +209,8 @@ h2.title { font-size: 21px; font-weight: 700; letter-spacing: -.015em; }
 .act svg { flex: none; margin-top: 1px; }
 .act.bad { color: var(--bad); } .act.warn { color: var(--warn); } .act.done { color: var(--ok); }
 .act.ret { color: var(--ret); } .act.disc { color: var(--disc); } .act.pick { color: var(--pick); }
+.act.over { padding: 3px 8px 3px 6px; margin-left: -6px; border-radius: 8px; background: var(--bad-soft); font-weight: 600; }
+.act.later { color: var(--ink-2); } .act.later svg { color: var(--mute); }
 .act b { font-weight: 650; }
 
 /* ---------- sản phẩm ---------- */
