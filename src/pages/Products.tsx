@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase, canWrite, type Member } from '../supabase.ts';
-import { findByCode, pname, listVendors, priceByCode, priceSearch, searchByCode, searchProducts, useTerms, vendorProducts, type PriceItem, type Product, type Vendor } from '../lib/db.ts';
+import { adoptPriceItem, findByCode, pname, listVendors, priceByCode, priceSearch, searchByCode, searchProducts, useTerms, vendorProducts, type PriceItem, type Product, type Vendor } from '../lib/db.ts';
 import { unaccent } from '../lib/cadencia.ts';
 import ProductInfo, { PriceRow, ProductRow } from '../components/ProductInfo.tsx';
 import BatchList from '../components/BatchList.tsx';
 import Icon from '../components/Icon.tsx';
 import Scanner from '../components/Scanner.tsx';
 import { LotsLoading } from '../components/Lot.tsx';
-import { localActive, localNoCode, selling, useSync } from '../lib/offline.ts';
+import { isNet, localActive, localNoCode, selling, useSync } from '../lib/offline.ts';
 
 const SHOW = 200;
 const PAGE = 100;
@@ -27,6 +27,8 @@ export default function Products({ member, onAdd, rev }: { member: Member; onAdd
   const [scan, setScan] = useState(false);
   const [scanMsg, setScanMsg] = useState('');
   const [scanPrice, setScanPrice] = useState<PriceItem | null>(null);
+  const [scanCode, setScanCode] = useState('');
+  const [adopting, setAdopting] = useState(false);
   const [px, setPx] = useState<PriceItem[]>([]);    // món ngoài quầy Dry khớp tìm kiếm (chỉ tra giá)
   const scanOn = useRef(false); scanOn.current = scan;
   const scanSeq = useRef(0);
@@ -96,7 +98,7 @@ export default function Products({ member, onAdd, rev }: { member: Member; onAdd
       let x: PriceItem | null = null, net = false;
       try { x = await priceByCode(store, code); } catch { net = true; }
       if (!scanOn.current || n !== scanSeq.current) return;
-      setScanPrice(x);
+      setScanPrice(x); setScanCode(code);
       setScanMsg(x ? '' : net ? `Chưa có mã ${code} trong danh mục quầy Dry. Không tra được bảng giá (mất mạng hoặc mạng chậm).`
         : `Chưa có mã ${code} trong danh mục. Quét món khác, hoặc gắn mã ở Chưa có mã vạch.`);
     } catch (e) { setScanMsg((e as Error).message); }
@@ -119,6 +121,12 @@ export default function Products({ member, onAdd, rev }: { member: Member; onAdd
           <Scanner auto onCode={onScan} />
           {scanMsg && <p className="note" role="status">{scanMsg}</p>}
           {scanPrice && <div className="list" role="status"><PriceRow x={scanPrice} /></div>}
+          {scanPrice && canWrite(member) && <button className="pri block" disabled={adopting} onClick={async () => {
+            setAdopting(true);
+            try { const p = await adoptPriceItem(store, scanPrice.ax_code, scanCode); setScanPrice(null); setScanMsg(''); onAdd(p); }
+            catch (e: any) { setScanMsg(isNet(e) ? 'Đang mất mạng: đưa món vào danh mục cần có mạng.' : (e?.message ?? String(e))); }
+            finally { setAdopting(false); }
+          }}><Icon name="plus" size={18} />Đưa vào danh mục và thêm lô</button>}
           <button className="block" onClick={() => { setScan(false); setScanMsg(''); setScanPrice(null); }}><Icon name="x" size={18} />Đóng quét</button>
         </>
       ) : <button className="block" onClick={() => setScan(true)}><Icon name="camera" size={18} />Quét mã vạch để tìm</button>}

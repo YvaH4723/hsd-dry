@@ -47,6 +47,20 @@ export async function findByCode(store: string, raw: string): Promise<Product | 
 // Tra giá ngoài quầy Dry (bảng price_items, từ file Master Data). Mất mạng / mạng treo quá 8 giây: tra bảng giá lưu trên máy.
 const offlineErr = (e: unknown) => isNet(e) || /abort|timeout|timed out/i.test(`${(e as any)?.name ?? ''} ${(e as any)?.message ?? e}`);
 export interface PriceItem { ax_code: string; name: string; name_vi: string | null; price: number; unit: string | null; category: string | null }
+// Hàng ngoài danh mục quầy (chỉ có trong bảng giá): đưa vào danh mục để nhập lô (hàm 040). Cần mạng.
+export async function adoptPriceItem(store: string, ax: string, code?: string): Promise<Product> {
+  const codes = code ? (/^\d{11,12}$/.test(code) ? codeVariants(code) : [code]) : [];
+  const { data, error } = await supabase.rpc('adopt_price_item', { p_store: store, p_ax: ax, p_codes: codes });
+  if (error) {
+    if (/adopt_price_item|PGRST202|schema cache/i.test(error.message + (error as any).code)) throw new Error('Máy chủ chưa cập nhật (cần chạy supabase/040_adopt_price_item.sql). Báo quản lý.');
+    if (/xóa \/ khôi phục/.test(error.message)) throw new Error('Món này đã bị dọn khỏi danh mục, cần quản lý mở lại. Nhờ quản lý quét và thêm.');
+    throw error;
+  }
+  const p = await supabase.from('products').select(PRODUCT_COLS).eq('id', data as string).single();
+  if (p.error) throw p.error;
+  localAddCodes((p.data as any).id, codes).catch(() => {});
+  return p.data as unknown as Product;
+}
 const PRICE_COLS = 'ax_code,name,name_vi,price,unit,category';
 export async function priceByCode(store: string, code: string): Promise<PriceItem | null> {
   try { return await priceByCodeNet(store, code); }

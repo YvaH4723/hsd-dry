@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase, type Member } from '../supabase.ts';
-import { codeVariants, findByCode, pname, priceByCode, PRODUCT_COLS, searchProducts, useNames, useShelves, useTerms, type PriceItem, type Product } from '../lib/db.ts';
+import { adoptPriceItem, codeVariants, findByCode, pname, priceByCode, PRODUCT_COLS, searchProducts, useNames, useShelves, useTerms, type PriceItem, type Product } from '../lib/db.ts';
 import { actionFor, termFor } from '../lib/action.ts';
 import { localAddCodes, addBatchOffline, incrBatchOffline, isNet, loadBatches } from '../lib/offline.ts';
 import { daysLeft, fmt, whoLine } from '../lib/dates.ts';
@@ -152,9 +152,15 @@ export default function AddBatch({ member, initial }: { member: Member; initial?
         <>
           {unknown && priceHit && (
             <>
-              <p className="note">Hàng ngoài quầy Dry (chỉ tra giá, không thêm lô):</p>
+              <p className="note">Món này chưa có trong danh mục quầy (chỉ có trong bảng giá):</p>
               <div className="list"><PriceRow x={priceHit} /></div>
-              <p className="note">Nếu đây là hàng quầy Dry chưa có mã, tìm đúng sản phẩm để gắn mã <b className="num">{unknown}</b>:</p>
+              <button className="pri block" disabled={busy} onClick={async () => {
+                setBusy(true);
+                try { const p = await adoptPriceItem(store, priceHit.ax_code, unknown); setPriceHit(null); choose(p); setMsg({ text: `Đã đưa "${pname(p)}" vào danh mục. Nhập HSD rồi lưu.`, tone: 'ok' }); }
+                catch (e: any) { setMsg({ text: isNet(e) ? 'Đang mất mạng: đưa món vào danh mục cần có mạng.' : (e?.message ?? String(e)), tone: 'bad' }); }
+                finally { setBusy(false); }
+              }}><Icon name="plus" size={18} />Đưa vào danh mục và thêm lô</button>
+              <p className="note">Hoặc nếu đây là món đã có trong danh mục nhưng thiếu mã, tìm đúng sản phẩm để gắn mã <b className="num">{unknown}</b>:</p>
             </>
           )}
           {unknown && !priceHit && <p className="note warn">Chưa có mã <b className="num">{unknown}</b> trong danh mục. Tìm đúng sản phẩm để gắn mã này:</p>}
