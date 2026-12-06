@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { canDelete, canWrite, type Member } from '../supabase.ts';
-import { useShelves, useTerms, useZones, zoneFilter, type Shelf } from '../lib/db.ts';
+import { supabase, canDelete, canWrite, type Member } from '../supabase.ts';
+import { useNames, useShelves, useTerms, useZones, zoneFilter, type Shelf } from '../lib/db.ts';
+import { needsCheck } from '../lib/check.ts';
 import ZoneChips from './ZoneChips.tsx';
 import LotSearchBar, { useLotSearch } from './LotSearch.tsx';
-import { loadBatches, onResume, updateBatchOffline } from '../lib/offline.ts';
+import { isNet, loadBatches, onResume, updateBatchOffline } from '../lib/offline.ts';
 import { actionFor, termFor } from '../lib/action.ts';
-import { daysLeft, fmt } from '../lib/dates.ts';
+import { daysLeft, fmt, iso } from '../lib/dates.ts';
 import DateInput, { type DateVal } from './DateInput.tsx';
 import LotInfo, { LotsLoading, type LotRow } from './Lot.tsx';
 import Icon from './Icon.tsx';
@@ -29,6 +30,17 @@ export default function BatchList({ member, shelfId, productId, rev, onShelves }
   const [shelfF, setShelfF] = useState('');
   const [kind, setKind] = useState('');
   const search = useLotSearch();
+  const names = useNames();
+  const [chk, setChk] = useState('');
+
+  // ponytail: kiểm kệ cần mạng, đưa vào outbox nếu quầy hay kiểm lúc mất mạng
+  async function check(id: string) {
+    const { error } = await supabase.rpc('check_batches', { p_store: store, p_ids: [id] });
+    if (error) { setChk(isNet(error) ? 'Kiểm kệ cần có mạng' : 'Lỗi: ' + error.message); return; }
+    setChk('');
+    const me = (await supabase.auth.getSession()).data.session?.user.id ?? null;
+    setRows(rs => rs && rs.map(r => r.id === id ? { ...r, last_checked_at: new Date().toISOString(), last_checked_by: me } : r));
+  }
 
   const load = () => loadBatches(store, { shelfId, productId }).then(d => { setErr(''); setRows(d); }, (e: Error) => setErr(e.message));
   useEffect(() => { load(); return onResume(load); }, [store, shelfId, productId, rev]);
@@ -52,6 +64,14 @@ export default function BatchList({ member, shelfId, productId, rev, onShelves }
         {canWrite(member)
           ? <button className="li-main" aria-expanded={edit === b.id} onClick={() => setEdit(edit === b.id ? null : b.id)}>{info}</button>
           : <div className="li-body">{info}</div>}
+        {shelfId && (
+          <div className="row" style={{ padding: '0 14px 10px', alignItems: 'center', gap: 8 }}>
+            <span className={'note grow' + (needsCheck(b) ? ' warn' : '')}>
+              {b.last_checked_at ? `Kiểm lần cuối ${fmt(iso(new Date(b.last_checked_at))).slice(0, 5)} · ${b.last_checked_by ? names[b.last_checked_by] ?? 'người cũ' : ''}` : 'Chưa kiểm'}
+            </span>
+            {canWrite(member) && (b.status === 'on_shelf' || b.status === 'discounted') && <button onClick={() => check(b.id)}>Còn trên kệ</button>}
+          </div>
+        )}
         {edit === b.id && <Editor b={b} pct={terms ? termFor(b.products, terms.idx).pct ?? null : null} member={member} shelves={shelves} done={() => { setEdit(null); load(); }} />}
       </div>
     );
@@ -65,6 +85,7 @@ export default function BatchList({ member, shelfId, productId, rev, onShelves }
           {noHsd.length > 0 && <> · <b className="warn">{noHsd.length}</b> chưa có HSD</>}
         </p>
       )}
+      {chk && <p className="bad" role="alert">{chk}</p>}
       {top && rows && rows.length > 0 && <LotSearchBar q={search.q} setQ={search.setQ} />}
       {top && <ZoneChips zones={zones} mine={mine} value={zone} onChange={setZone} />}
       {top && rows && rows.length > 0 && (

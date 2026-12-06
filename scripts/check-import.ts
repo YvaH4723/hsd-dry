@@ -7,6 +7,7 @@ import { barcodesOf, diffCatalog, mapRow, unaccent } from '../src/lib/cadencia.t
 import { addShelfLife, daysLeft, parseDmy, whoLine } from '../src/lib/dates.ts';
 import { actionFor, indexTerms, type Action } from '../src/lib/action.ts';
 import { forecast, slowMeta } from '../src/lib/forecast.ts';
+import { needsCheck } from '../src/lib/check.ts';
 import { applyOutbox, type Op } from '../src/lib/offline.ts';
 
 // Quy tắc nghiệp vụ trong kế hoạch
@@ -305,6 +306,18 @@ console.log('Quy tắc: OK');
   }
   console.log('forecast ok');
 }
+// Kiểm kệ: quá 14 ngày chưa kiểm (ngày địa phương) thì cảnh báo
+{
+  const now = new Date(2026, 5, 20, 10), ago = (d: number) => new Date(2026, 5, 20 - d, 23, 0).toISOString();
+  const lot = (o: object) => ({ status: 'on_shelf', ...o });
+  assert.equal(needsCheck(lot({ last_checked_at: ago(13) }), now), false);
+  assert.equal(needsCheck(lot({ last_checked_at: ago(15) }), now), true);
+  assert.equal(needsCheck(lot({ last_checked_at: ago(14) }), now), false);
+  assert.equal(needsCheck(lot({}), now), true);
+  assert.equal(needsCheck(lot({ created_at: ago(3) }), now), false);
+  assert.equal(needsCheck({ status: 'return_notified' }, now), false);
+}
+
 const [cadPath, conPath] = process.argv.slice(2);
 { const { byAccent } = await import('../src/lib/cadencia.ts');
   if (byAccent) {

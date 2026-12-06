@@ -3,6 +3,7 @@ import { supabase, canDelete, canWrite, type Member } from '../supabase.ts';
 import { useShelves, useTerms, useZones, type Shelf, type Zone } from '../lib/db.ts';
 import { actionFor, type Cfg } from '../lib/action.ts';
 import { daysLeft } from '../lib/dates.ts';
+import { needsCheck } from '../lib/check.ts';
 import { isNet, loadBatches } from '../lib/offline.ts';
 import BatchList from '../components/BatchList.tsx';
 import Icon from '../components/Icon.tsx';
@@ -18,7 +19,7 @@ function toneOf(b: any, terms: Cfg): Tone | null {
   const a = actionFor(b, b.products, terms), d = daysLeft(a.date);
   return a.kind === 'watch' ? (d > 0 ? null : 'ret') : d > 7 ? null : a.kind === 'discount' ? 'disc' : a.kind === 'return' && d < 0 ? 'bad' : 'ret';
 }
-type Count = { n: number; todo: number; tone: Tone | null };
+type Count = { n: number; todo: number; stale: number; tone: Tone | null };
 const errText = (e: { message: string }) => isNet(e) ? 'Đang mất mạng: sửa kệ cần có mạng.' : 'Lỗi: ' + e.message;
 
 export default function Shelves({ member, rev }: { member: Member; rev?: number }) {
@@ -37,8 +38,9 @@ export default function Shelves({ member, rev }: { member: Member; rev?: number 
     loadBatches(store, {}).then(data => {
       const c: Record<string, Count> = {};
       data.forEach(b => {
-        const k = b.shelf_id ?? '', x = c[k] ??= { n: 0, todo: 0, tone: null }, t = toneOf(b, terms);
+        const k = b.shelf_id ?? '', x = c[k] ??= { n: 0, todo: 0, stale: 0, tone: null }, t = toneOf(b, terms);
         x.n++;
+        if (needsCheck(b)) x.stale++;
         if (t) { x.todo++; if (!x.tone || RANK[t] < RANK[x.tone]) x.tone = t; }
       });
       setCounts(c);
@@ -77,7 +79,7 @@ export default function Shelves({ member, rev }: { member: Member; rev?: number 
                     <span className="grow">
                       <span className="trow-name">{s.name}</span>
                       <span className="trow-meta num">{!counts ? '\u00a0' : !c?.n ? <span className="mute">Chưa có lô</span>
-                        : <><span className="mute">{c.n} lô</span>{c.todo > 0 && <span className={c.tone ?? ''}> · {c.todo} cần xử lý</span>}</>}</span>
+                        : <><span className="mute">{c.n} lô</span>{c.todo > 0 && <span className={c.tone ?? ''}> · {c.todo} cần xử lý</span>}{c.stale > 0 && <span className="warn"> · {c.stale} lô lâu chưa kiểm</span>}</>}</span>
                     </span>
                     <Icon name="chev" size={18} />
                   </button>
