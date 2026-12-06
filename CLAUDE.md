@@ -34,6 +34,8 @@ npm run build    # tsc --noEmit + vite build
 `node scripts/check-import.ts <cadencia.json> <contact.json>` kiểm thêm trên file thật. File thật để NGOÀI repo.
 
 ## Quy tắc bắt buộc
+**Trước khi giao việc hoặc commit:** chạy `git pull` (có người khác cũng push vào repo). Trước khi commit chạy `git fetch` xem `main` có gì mới, tránh trùng số migration.
+
 **Repo public, bản thật dùng chung**
 - Không commit `.xlsx/.csv`, danh mục, Contact List, thông tin NCC, email hay tên nhân viên thật.
 - Không đưa bí mật vào repo: service role key, `PUSH_TOKEN`, khóa VAPID riêng. Khóa publishable và VAPID public đã có trong code là được phép (dữ liệu được RLS bảo vệ).
