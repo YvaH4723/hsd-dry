@@ -25,6 +25,10 @@ export function addShelfLife(nsx: string, n: number, unit: 'day' | 'month'): str
 export const daysLeft = (exp: string, today = new Date()) =>
   Math.round((fromIso(exp).getTime() - fromIso(iso(today)).getTime()) / 86400000);
 
+// n tháng gần nhất, tháng này đứng đầu: ['2026-12-01', '2026-11-01', …].
+export const lastMonths = (n: number, today = new Date()): string[] =>
+  Array.from({ length: n }, (_, i) => iso(new Date(today.getFullYear(), today.getMonth() - i, 1)));
+
 export const fmt = (s: string) => { const [y, m, d] = s.split('-'); return `${d}/${m}/${y}`; };
 
 // "Lan thêm 18/11 · Hùng sửa 19/11" (cùng người: "Lan thêm 18/11 · sửa 19/11"). Khác năm nay thì ghi cả năm.

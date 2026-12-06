@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { supabase, canDelete, canWrite, type Member } from '../supabase.ts';
 import { BATCH_COLS, pname } from '../lib/db.ts';
 import { isNet, updateBatchOffline } from '../lib/offline.ts';
-import { fmt, iso } from '../lib/dates.ts';
+import { fmt, iso, lastMonths } from '../lib/dates.ts';
 import { LotsLoading, type LotRow } from '../components/Lot.tsx';
 
 type Row = LotRow & { updated_at: string; deleted_at: string | null };
@@ -11,6 +11,35 @@ const KINDS: [string, string][] = [['all', 'Tất cả'], ['deleted', 'Đã xóa
 const label = (r: Row) => r.deleted_at ? 'Đã xóa' : r.status === 'on_shelf' ? 'Đang trên kệ' : KINDS.find(k => k[0] === r.status)?.[1] ?? r.status;
 const tone = (r: Row) => r.deleted_at || r.status === 'discarded' ? 'bad' : r.status === 'discounted' ? 'disc' : r.status === 'returned' || r.status === 'return_notified' ? 'pick' : '';
 const when = (s: string) => { const d = new Date(s); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} ${fmt(iso(d))}`; };
+
+type Loss = { kind: string; lots: number; qty: number; money: number; no_price: number };
+const LOSS: [string, string][] = [['discarded', 'Đã hủy'], ['discounted', 'Đã dán giảm giá']];
+
+// Tổng hàng hủy / dán giảm giá theo tháng, tính trên máy chủ. Lỗi hoặc mất mạng thì ẩn khung.
+function LossBox({ store }: { store: string }) {
+  const months = lastMonths(6);
+  const [month, setMonth] = useState(months[0]);
+  const [data, setData] = useState<Loss[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    supabase.rpc('loss_month', { p_store: store, p_month: month }).then(({ data: d, error }) => { if (live) setData(error ? null : (d as Loss[] | null)); }, () => { if (live) setData(null); });
+    return () => { live = false; };
+  }, [store, month]);
+  if (!data) return null;
+  return (
+    <div className="li li-body">
+      <b>Hao hụt (hủy, dán giảm giá)</b>
+      <select value={month} onChange={e => setMonth(e.target.value)} aria-label="Tháng">
+        {months.map(m => <option key={m} value={m}>Tháng {m.slice(5, 7)}/{m.slice(0, 4)}</option>)}
+      </select>
+      {LOSS.map(([k, t]) => {
+        const x = data.find(d => d.kind === k) ?? { kind: k, lots: 0, qty: 0, money: 0, no_price: 0 };
+        return <div key={k}>{t}: {x.lots} lô · {x.qty} cái · {Number(x.money).toLocaleString('vi-VN')} đ{x.no_price > 0 && ` (${x.no_price} lô chưa có giá)`}</div>;
+      })}
+      <p className="note">Tiền tính theo giá bán gốc × số lượng hiện tại.</p>
+    </div>
+  );
+}
 
 // Lô đã xử lý / đã xóa trong 60 ngày gần nhất: xem ai làm, lúc nào; bấm nhầm thì Khôi phục về lại danh sách.
 export default function History({ member }: { member: Member }) {
@@ -55,6 +84,7 @@ export default function History({ member }: { member: Member }) {
     <>
       <h2 className="title">Lịch sử, khôi phục</h2>
       <p className="note">Lô đã đánh dấu xong hoặc đã xóa trong 60 ngày gần nhất. Bấm nhầm thì bấm Khôi phục, lô quay lại danh sách như cũ.</p>
+      <LossBox store={store} />
       <div className="chips" role="group" aria-label="Lọc">
         {KINDS.map(([k, t]) => <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{t}</button>)}
       </div>

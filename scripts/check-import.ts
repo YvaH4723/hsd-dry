@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseTerm, resolveVendors } from '../src/lib/terms.ts';
 import { barcodesOf, diffCatalog, mapRow, unaccent } from '../src/lib/cadencia.ts';
-import { addShelfLife, daysLeft, parseDmy, whoLine } from '../src/lib/dates.ts';
+import { addShelfLife, daysLeft, lastMonths, parseDmy, whoLine } from '../src/lib/dates.ts';
 import { actionFor, indexTerms, type Action } from '../src/lib/action.ts';
 import { forecast, slowMeta } from '../src/lib/forecast.ts';
 import { needsCheck } from '../src/lib/check.ts';
@@ -317,6 +317,9 @@ console.log('Quy tắc: OK');
   assert.equal(needsCheck(lot({ created_at: ago(3) }), now), false);
   assert.equal(needsCheck({ status: 'return_notified' }, now), false);
 }
+
+assert.deepEqual(lastMonths(3, new Date(2026, 0, 15)), ['2026-01-01', '2025-12-01', '2025-11-01']);
+assert.deepEqual(lastMonths(1, new Date(2026, 11, 31)), ['2026-12-01']);
 
 const [cadPath, conPath] = process.argv.slice(2);
 { const { byAccent } = await import('../src/lib/cadencia.ts');
