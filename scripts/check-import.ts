@@ -7,7 +7,7 @@ import { barcodesOf, diffCatalog, mapRow, unaccent } from '../src/lib/cadencia.t
 import { addShelfLife, daysLeft, lastMonths, parseDmy, whoLine } from '../src/lib/dates.ts';
 import { actionFor, indexTerms, type Action } from '../src/lib/action.ts';
 import { forecast, slowMeta } from '../src/lib/forecast.ts';
-import { needsCheck } from '../src/lib/check.ts';
+import { checkLine, needsCheck } from '../src/lib/check.ts';
 import { MIN_RISE, restockGaps, restockMeta, type RestockRow } from '../src/lib/restock.ts';
 import { applyOutbox, type Op } from '../src/lib/offline.ts';
 
@@ -360,6 +360,18 @@ assert.deepEqual(lastMonths(1, new Date(2026, 11, 31)), ['2026-12-01']);
     row('s2', [['2026-12-06', '2026-12-05', 10]], 0),
   ], T).map(x => x.id), ['s2', 's1']);
   console.log('restock ok');
+}
+
+// Dòng trạng thái kiểm kệ ở màn Kệ: không thừa " · " khi không rõ người; lô mới ghi ngày thêm.
+{
+  const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 10).toISOString();
+  assert.equal(checkLine({ last_checked_at: at(2026, 12, 5) }, 'An'), 'Kiểm lần cuối 05/12 · An');
+  assert.equal(checkLine({ last_checked_at: at(2026, 12, 5) }, null), 'Kiểm lần cuối 05/12');
+  assert.equal(checkLine({ last_checked_at: at(2026, 12, 5), created_at: at(2026, 12, 1) }, 'người cũ'), 'Kiểm lần cuối 05/12 · người cũ');
+  assert.equal(checkLine({ created_at: at(2026, 12, 1) }, null), 'Chưa kiểm · thêm ngày 01/12');
+  assert.equal(checkLine({}, null), 'Chưa kiểm');
+  assert.equal(checkLine({ last_checked_at: null, created_at: null }, null), 'Chưa kiểm');
+  console.log('check ok');
 }
 
 const [cadPath, conPath] = process.argv.slice(2);

@@ -20,7 +20,7 @@ Yêu cầu của chủ dự án trong chat > file này > quy tắc chung của m
 | `src/lib/dates.ts` | Ngày dạng `'YYYY-MM-DD'` theo giờ địa phương (không dùng Date UTC): `daysLeft`, `fmt`, `addShelfLife` |
 | `scripts/push.ts` | Thông báo hằng ngày (GitHub Actions `push.yml`), **dùng lại `action.ts`** để đếm việc |
 | `scripts/check-import.ts` | Các assert quy tắc nghiệp vụ; CI chạy trước khi build |
-| `supabase/` | `schema.sql` = lược đồ ban đầu; trạng thái thật = schema + migration `002…044` chạy theo thứ tự |
+| `supabase/` | `schema.sql` = lược đồ ban đầu; trạng thái thật = schema + migration `002…045` chạy theo thứ tự |
 | `src/style.css`, `src/ios-theme.css` | 2 kiểu giao diện: Cổ điển (mặc định) và kiểu iPhone (`data-ui="ios"`), mỗi kiểu có sáng/tối |
 
 ## Lệnh (PowerShell)
@@ -42,7 +42,7 @@ npm run build    # tsc --noEmit + vite build
 - Chỉ commit hoặc push khi chủ dự án bảo. Trước khi push: `npm run check` và `npm run build` phải qua.
 
 **Cơ sở dữ liệu**
-- Thay đổi DB = file mới `supabase/NNN_ten.sql`, số kế tiếp (hiện tại số tiếp theo là `045`). Không sửa migration cũ hay thân `schema.sql`.
+- Thay đổi DB = file mới `supabase/NNN_ten.sql`, số kế tiếp (hiện tại số tiếp theo là `046`). Không sửa migration cũ hay thân `schema.sql`.
 - AI không có quyền vào DB: chủ dự án tự chạy file trong Supabase SQL Editor. Ghi rõ trong báo cáo file nào cần chạy. Ghi chú trong file nếu nó chỉ được chạy một lần.
 - Bảng dữ liệu mới: có `store_id`, `updated_at` (trigger `touch_updated_at`), `deleted_at` (xóa mềm), bật RLS dùng `is_member / can_write / can_delete / is_admin`. Không có policy DELETE cho dữ liệu nghiệp vụ: chỉ xóa mềm.
 - Hàm RPC: `set search_path = public`. Chỉ dùng `security definer` khi cần, và khi đó tự kiểm `is_member(p_store)`. Luôn `revoke execute … from public, anon` + `grant … to authenticated`.

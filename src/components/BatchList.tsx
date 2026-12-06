@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { supabase, canDelete, canWrite, type Member } from '../supabase.ts';
 import { useNames, useShelves, useTerms, useZones, zoneFilter, type Shelf } from '../lib/db.ts';
-import { needsCheck } from '../lib/check.ts';
+import { checkLine, needsCheck } from '../lib/check.ts';
 import ZoneChips from './ZoneChips.tsx';
 import LotSearchBar, { useLotSearch } from './LotSearch.tsx';
 import { isNet, loadBatches, onResume, updateBatchOffline } from '../lib/offline.ts';
 import { actionFor, termFor } from '../lib/action.ts';
-import { daysLeft, fmt, iso } from '../lib/dates.ts';
+import { daysLeft, fmt } from '../lib/dates.ts';
 import DateInput, { type DateVal } from './DateInput.tsx';
 import LotInfo, { LotsLoading, type LotRow } from './Lot.tsx';
 import Icon from './Icon.tsx';
@@ -67,7 +67,7 @@ export default function BatchList({ member, shelfId, productId, rev, onShelves }
         {shelfId && (
           <div className="row" style={{ padding: '0 14px 10px', alignItems: 'center', gap: 8 }}>
             <span className={'note grow' + (needsCheck(b) ? ' warn' : '')}>
-              {b.last_checked_at ? `Kiểm lần cuối ${fmt(iso(new Date(b.last_checked_at))).slice(0, 5)} · ${b.last_checked_by ? names[b.last_checked_by] ?? 'người cũ' : ''}` : 'Chưa kiểm'}
+              {checkLine(b, b.last_checked_by ? (names[b.last_checked_by] ?? 'người cũ') : null)}
             </span>
             {canWrite(member) && (b.status === 'on_shelf' || b.status === 'discounted') && <button onClick={() => check(b.id)}>Còn trên kệ</button>}
           </div>
