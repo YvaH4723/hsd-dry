@@ -46,6 +46,7 @@ p { margin: 0; }
 .tgrp.ret, .tile.ret { --tone: var(--ret); --soft: var(--ret-soft); }
 .tgrp.disc, .tile.disc { --tone: var(--disc); --soft: var(--disc-soft); }
 .tgrp.pick, .tile.pick { --tone: var(--pick); --soft: var(--pick-soft); }
+.tgrp.hint { --tone: var(--ink-2); --soft: var(--surface-2); }
 
 /* ---------- khung trang ---------- */
 header.top {

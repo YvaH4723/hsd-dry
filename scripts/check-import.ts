@@ -8,6 +8,7 @@ import { addShelfLife, daysLeft, lastMonths, parseDmy, whoLine } from '../src/li
 import { actionFor, indexTerms, type Action } from '../src/lib/action.ts';
 import { forecast, slowMeta } from '../src/lib/forecast.ts';
 import { needsCheck } from '../src/lib/check.ts';
+import { MIN_RISE, restockGaps, restockMeta, type RestockRow } from '../src/lib/restock.ts';
 import { applyOutbox, type Op } from '../src/lib/offline.ts';
 
 // Quy tắc nghiệp vụ trong kế hoạch
@@ -320,6 +321,46 @@ console.log('Quy tắc: OK');
 
 assert.deepEqual(lastMonths(3, new Date(2026, 0, 15)), ['2026-01-01', '2025-12-01', '2025-11-01']);
 assert.deepEqual(lastMonths(1, new Date(2026, 11, 31)), ['2026-12-01']);
+
+// Đã nhập hàng mà chưa ghi lô (migration 044). today cố định 07/12/2026 để không phụ thuộc ngày chạy.
+{
+  assert.equal(MIN_RISE, 3);
+  const T = new Date(2026, 11, 7);
+  const row = (id: string, rises: [string, string, number][] | null, lotsQty: number | null, nameVi: string | null = null): RestockRow =>
+    [id, 'AX-' + id, 'SP ' + id, nameVi, rises, lotsQty];
+  // a) tăng 10 ngày 06/12, lô mới 0 → báo, gap = 10.
+  const ga = restockGaps([row('a', [['2026-12-06', '2026-12-05', 10]], 0, 'Bánh A')], T);
+  assert.equal(ga.length, 1);
+  assert.equal(ga[0].gap, 10);
+  assert.equal(ga[0].name, 'Bánh A');
+  assert.equal(restockMeta(ga[0]), 'Tồn D365 tăng 10 (từ 06/12/2026) · đã ghi lô 0 · còn thiếu ~10');
+  // b) tăng 10, lô mới qty 10 → không báo.
+  assert.equal(restockGaps([row('b', [['2026-12-06', '2026-12-05', 10]], 10)], T).length, 0);
+  // c) tăng 10, lô mới qty 4 → báo, gap = 6.
+  assert.equal(restockGaps([row('c', [['2026-12-06', '2026-12-05', 10]], 4)], T)[0].gap, 6);
+  // d) tăng 2 → không báo (dưới ngưỡng).
+  assert.equal(restockGaps([row('d', [['2026-12-06', '2026-12-05', 2]], 0)], T).length, 0);
+  // e) tăng 10 ngày 25/11 (quá 7 ngày) → không báo.
+  assert.equal(restockGaps([row('e', [['2026-11-25', '2026-11-24', 10]], 0)], T).length, 0);
+  // f) 2 lần tăng 5 + 4 trong 7 ngày, lô mới 5 → báo, gap = 4.
+  const gf = restockGaps([row('f', [['2026-12-03', '2026-12-02', 5], ['2026-12-06', '2026-12-05', 4]], 5)], T);
+  assert.equal(gf.length, 1);
+  assert.equal(gf[0].total, 9);
+  assert.equal(gf[0].gap, 4);
+  assert.equal(gf[0].lastDay, '2026-12-06');
+  // g) rises rỗng hoặc lots_qty null → không lỗi, không báo.
+  assert.equal(restockGaps([
+    row('g1', [], 0),
+    row('g2', null, 0),
+    row('g3', [['2026-12-06', '2026-12-05', 10]], null),
+  ], T).length, 0);
+  // Sắp xếp gap giảm dần.
+  assert.deepEqual(restockGaps([
+    row('s1', [['2026-12-06', '2026-12-05', 4]], 0),
+    row('s2', [['2026-12-06', '2026-12-05', 10]], 0),
+  ], T).map(x => x.id), ['s2', 's1']);
+  console.log('restock ok');
+}
 
 const [cadPath, conPath] = process.argv.slice(2);
 { const { byAccent } = await import('../src/lib/cadencia.ts');

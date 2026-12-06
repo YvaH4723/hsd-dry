@@ -6,6 +6,8 @@ import LotSearchBar, { useLotSearch } from '../components/LotSearch.tsx';
 import { loadBatches, onResume, updateBatchOffline, useSync } from '../lib/offline.ts';
 import { actionFor, type Action } from '../lib/action.ts';
 import { forecast, reconMeta, slowMeta, type FcData } from '../lib/forecast.ts';
+import { restockGaps, restockMeta, WINDOW_DAYS, type Gap, type RestockRow } from '../lib/restock.ts';
+import { unaccent } from '../lib/cadencia.ts';
 import { STAT_DAYS } from '../lib/order.ts';
 import { daysLeft, fmt, whoLine } from '../lib/dates.ts';
 import { LotsLoading, type LotRow } from '../components/Lot.tsx';
@@ -36,6 +38,9 @@ export default function Today({ member, rev, onHistory }: { member: Member; rev?
   const [zone, setZone] = useState(mine.length ? 'mine' : 'all');
   const [lots, setLots] = useState<LotRow[] | null>(null);
   const [fc, setFc] = useState<Map<string, FcData> | null>(null);   // dự báo bán kịp hạn: lỗi/mất mạng thì ẩn, không chặn màn
+  const [rg, setRg] = useState<Gap[] | null>(null);                  // gợi ý đã nhập hàng nhưng chưa ghi lô: lỗi/mất mạng thì ẩn
+  const [rgOpen, setRgOpen] = useState(false);
+  const [hintOpen, setHintOpen] = useState(false);   // 3 nhóm gợi ý gộp chung 1 mục, mặc định thu gọn
   const [err, setErr] = useState('');
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const [tile, setTile] = useState<Tile | null>(null);
@@ -53,8 +58,13 @@ export default function Today({ member, rev, onHistory }: { member: Member; rev?
       sold: sold == null ? null : Number(sold), span: span == null ? null : Number(span),
     }])));
   }, () => setFc(null));
+  const loadRg = () => Promise.resolve(supabase.rpc('restock_gap', { p_store: store, p_days: WINDOW_DAYS })).then(({ data, error }) => {
+    if (error || !Array.isArray(data)) return setRg(null);
+    setRg(restockGaps(data as RestockRow[]));
+  }, () => setRg(null));
   const load = () => {
     loadFc();
+    loadRg();
     return loadBatches(store, {}).then(d => { setErr(''); setLots(d); }, (e: Error) => setErr(e.message));
   };
   useEffect(() => { load(); return onResume(load); }, [store, rev]);
@@ -186,6 +196,52 @@ export default function Today({ member, rev, onHistory }: { member: Member; rev?
   const today = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
   const allTodo = groups.reduce((n, g) => n + g.items.length, 0);
   const todo = groups.filter(g => !HINT.includes(g.key)).reduce((n, g) => n + g.items.length, 0);
+  const sq = unaccent(search.q.trim());
+  const rgItems = !tile && rg ? (sq ? rg.filter(g => unaccent(`${g.name} ${g.ax ?? ''}`).includes(sq)) : rg) : [];
+  const hintGroups = view.filter(g => HINT.includes(g.key));
+  const hintN = hintGroups.reduce((n, g) => n + g.items.length, 0) + rgItems.length;
+
+  const renderGroup = (g: Group) => {
+      const on = isOpen(g);
+      const picking = sel?.group === g.key, chosen = picking ? g.items.filter(x => sel!.ids.has(x.l.id)) : [];
+      // Nút chung cho các lô đã chọn: chỉ những việc lô nào cũng làm được (không gộp "Hoàn tác").
+      const common = chosen.length ? chosen[0].btns.filter(([st]) => st !== 'on_shelf' && chosen.every(x => x.btns.some(([s2]) => s2 === st))) : [];
+      const flip = (id: string) => setSel(cur => { const ids = new Set(cur?.ids); ids.has(id) ? ids.delete(id) : ids.add(id); return { group: g.key, ids }; });
+      return (
+        <section className={`tgrp ${g.tone}`} key={g.key}>
+          <button className="tgrp-h" aria-expanded={!!on} onClick={() => toggle(g)}>
+            {by !== 'viec' && <Icon name={by === 'ncc' ? 'truck' : 'shelf'} size={17} />}
+            <span className="tgrp-t">{g.title}</span>
+            <span className="tgrp-n num">{g.items.length}</span>
+            <Icon name="chev" size={18} />
+          </button>
+          {on && g.note && <p className="note">{g.note}</p>}
+          {on && write && g.items.length >= 2 && (
+            <div className="selbar">
+              {!picking ? <button className="ghost sm" onClick={() => { setRow(null); setSel({ group: g.key, ids: new Set() }); }}><Icon name="check" size={16} />Chọn nhiều</button> : <>
+                <span className="grow num">Đã chọn {chosen.length}/{g.items.length}</span>
+                <button className="ghost sm" onClick={() => setSel({ group: g.key, ids: chosen.length === g.items.length ? new Set() : new Set(g.items.map(x => x.l.id)) })}>{chosen.length === g.items.length ? 'Bỏ chọn' : 'Chọn tất cả'}</button>
+                <button className="ghost sm" onClick={() => setSel(null)}>Xong</button>
+              </>}
+            </div>
+          )}
+          {on && (
+            <div className="list">
+              {g.items.map(x => (
+                <TodayRow key={x.l.id} x={x} by={by} open={!picking && row === `${g.key}:${x.l.id}`} write={write} checked={picking ? sel!.ids.has(x.l.id) : undefined}
+                  onToggle={() => picking ? flip(x.l.id) : setRow(row === `${g.key}:${x.l.id}` ? null : `${g.key}:${x.l.id}`)} onMark={s => mark(x.l, s)} />
+              ))}
+            </div>
+          )}
+          {on && picking && chosen.length > 0 && (
+            <div className="actions selacts">
+              {common.length ? common.map(([st, label, pri]) => <button key={st} className={`sm ${pri ? 'pri' : ''}`} onClick={() => markMany(chosen, st, label)}>{label} ({chosen.length})</button>)
+                : <p className="note">Các lô đã chọn không có việc chung, chọn lô cùng loại việc.</p>}
+            </div>
+          )}
+        </section>
+      );
+  };
 
   return (
     <>
@@ -221,47 +277,51 @@ export default function Today({ member, rev, onHistory }: { member: Member; rev?
       {allTodo > 0 && !view.length && (
         <p className="empty">{search.active ? `Không có lô nào cần xử lý khớp "${search.q.trim()}".` : 'Không có lô nào trong mục này.'}</p>
       )}
-      {view.map(g => {
-        const on = isOpen(g);
-        const picking = sel?.group === g.key, chosen = picking ? g.items.filter(x => sel!.ids.has(x.l.id)) : [];
-        // Nút chung cho các lô đã chọn: chỉ những việc lô nào cũng làm được (không gộp "Hoàn tác").
-        const common = chosen.length ? chosen[0].btns.filter(([st]) => st !== 'on_shelf' && chosen.every(x => x.btns.some(([s2]) => s2 === st))) : [];
-        const flip = (id: string) => setSel(cur => { const ids = new Set(cur?.ids); ids.has(id) ? ids.delete(id) : ids.add(id); return { group: g.key, ids }; });
-        return (
-          <section className={`tgrp ${g.tone}`} key={g.key}>
-            <button className="tgrp-h" aria-expanded={!!on} onClick={() => toggle(g)}>
-              {by !== 'viec' && <Icon name={by === 'ncc' ? 'truck' : 'shelf'} size={17} />}
-              <span className="tgrp-t">{g.title}</span>
-              <span className="tgrp-n num">{g.items.length}</span>
-              <Icon name="chev" size={18} />
-            </button>
-            {on && g.note && <p className="note">{g.note}</p>}
-            {on && write && g.items.length >= 2 && (
-              <div className="selbar">
-                {!picking ? <button className="ghost sm" onClick={() => { setRow(null); setSel({ group: g.key, ids: new Set() }); }}><Icon name="check" size={16} />Chọn nhiều</button> : <>
-                  <span className="grow num">Đã chọn {chosen.length}/{g.items.length}</span>
-                  <button className="ghost sm" onClick={() => setSel({ group: g.key, ids: chosen.length === g.items.length ? new Set() : new Set(g.items.map(x => x.l.id)) })}>{chosen.length === g.items.length ? 'Bỏ chọn' : 'Chọn tất cả'}</button>
-                  <button className="ghost sm" onClick={() => setSel(null)}>Xong</button>
-                </>}
-              </div>
-            )}
-            {on && (
-              <div className="list">
-                {g.items.map(x => (
-                  <TodayRow key={x.l.id} x={x} by={by} open={!picking && row === `${g.key}:${x.l.id}`} write={write} checked={picking ? sel!.ids.has(x.l.id) : undefined}
-                    onToggle={() => picking ? flip(x.l.id) : setRow(row === `${g.key}:${x.l.id}` ? null : `${g.key}:${x.l.id}`)} onMark={s => mark(x.l, s)} />
-                ))}
-              </div>
-            )}
-            {on && picking && chosen.length > 0 && (
-              <div className="actions selacts">
-                {common.length ? common.map(([st, label, pri]) => <button key={st} className={`sm ${pri ? 'pri' : ''}`} onClick={() => markMany(chosen, st, label)}>{label} ({chosen.length})</button>)
-                  : <p className="note">Các lô đã chọn không có việc chung, chọn lô cùng loại việc.</p>}
-              </div>
-            )}
-          </section>
-        );
-      })}
+      {view.filter(g => !HINT.includes(g.key)).map(renderGroup)}
+      {hintN > 0 && (
+        <section className="tgrp hint">
+          <button className="tgrp-h" aria-expanded={hintOpen} onClick={() => setHintOpen(o => !o)}>
+            <span className="tgrp-t">Gợi ý từ tồn kho</span>
+            <span className="tgrp-n num">{hintN}</span>
+            <Icon name="chev" size={18} />
+          </button>
+          {hintOpen && <>
+      {hintGroups.map(renderGroup)}
+      {rgItems.length > 0 && (
+        // ponytail: không có nút Bỏ qua, thêm bảng dismissed + migration khi nhân viên kêu nhiễu
+        <section className="tgrp disc">
+          <button className="tgrp-h" aria-expanded={rgOpen} onClick={() => setRgOpen(o => !o)}>
+            <span className="tgrp-t">Có vẻ đã nhập hàng nhưng chưa ghi lô</span>
+            <span className="tgrp-n num">{rgItems.length}</span>
+            <Icon name="chev" size={18} />
+          </button>
+          {rgOpen && <p className="note">Theo tồn D365 7 ngày qua</p>}
+          {rgOpen && (
+            <div className="list">
+              {rgItems.map(g => (
+                <div className="li li-body row" key={g.id} style={{ color: 'var(--ink)' }}>
+                  <span className="kdot disc" aria-hidden="true" />
+                  <div className="trow-txt">
+                    <span className="lot-name">{g.name}</span>
+                    <span className="trow-meta disc">
+                      {restockMeta(g)}
+                      {g.ax && <span className="mute num"> · {g.ax}</span>}
+                    </span>
+                  </div>
+                  {write && (
+                    <button className="sm pri" style={{ flex: 'none' }} onClick={() => document.querySelector<HTMLButtonElement>('nav.tabs button.add')?.click()}>
+                      Thêm lô
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+          </>}
+        </section>
+      )}
       {onHistory && <button className="ghost block" onClick={onHistory}>Xem lô đã xử lý, khôi phục khi bấm nhầm</button>}
       {total !== allTodo && search.active && <p className="note center">Đang lọc {total}/{allTodo} lô theo "{search.q.trim()}"</p>}
       {toast && (
