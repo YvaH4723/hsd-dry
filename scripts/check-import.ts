@@ -6,7 +6,7 @@ import { parseTerm, resolveVendors } from '../src/lib/terms.ts';
 import { barcodesOf, diffCatalog, mapRow, unaccent } from '../src/lib/cadencia.ts';
 import { addShelfLife, daysLeft, lastMonths, parseDmy, whoLine } from '../src/lib/dates.ts';
 import { actionFor, indexTerms, type Action } from '../src/lib/action.ts';
-import { forecast, slowMeta } from '../src/lib/forecast.ts';
+import { forecast, slowMeta, stockText } from '../src/lib/forecast.ts';
 import { checkLine, needsCheck } from '../src/lib/check.ts';
 import { MIN_RISE, restockGaps, restockMeta, type RestockRow } from '../src/lib/restock.ts';
 import { applyOutbox, type Op } from '../src/lib/offline.ts';
@@ -372,6 +372,17 @@ assert.deepEqual(lastMonths(1, new Date(2026, 11, 31)), ['2026-12-01']);
   assert.equal(checkLine({}, null), 'Chưa kiểm');
   assert.equal(checkLine({ last_checked_at: null, created_at: null }, null), 'Chưa kiểm');
   console.log('check ok');
+}
+
+// Tồn kho cạnh từng lô: hết hàng thì tô đỏ, số liệu cũ thì kèm ngày, bản sao cũ trên máy (thiếu cột) thì không hiện.
+{
+  const T = new Date(2026, 11, 12, 15), at = (d: number) => new Date(2026, 11, d, 10).toISOString();
+  assert.deepEqual(stockText({ stock_qty: 5, stock_at: at(12) }, T), { text: 'Tồn 5', out: false });
+  assert.deepEqual(stockText({ stock_qty: 0, stock_at: at(11) }, T), { text: 'Tồn 0', out: true });
+  assert.deepEqual(stockText({ stock_qty: 5, stock_at: at(5) }, T), { text: 'Tồn 5 (05/12)', out: false });
+  assert.deepEqual(stockText({ stock_qty: null, stock_at: null }, T), { text: 'Tồn —', out: false });
+  assert.equal(stockText({}, T), null);
+  console.log('tồn cạnh lô ok');
 }
 
 const [cadPath, conPath] = process.argv.slice(2);

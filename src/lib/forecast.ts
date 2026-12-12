@@ -1,7 +1,7 @@
 // Dự báo "bán kịp hạn" + đối soát lô với tồn D365. Hàm thuần: không gọi mạng, không React.
 // Chỉ xét lô đang trên kệ (on_shelf) hoặc đã dán giảm giá (discounted).
 // Đối soát trước (lô ghi nhiều hơn tồn), rồi dự báo FEFO: lô HSD sớm được tính bán trước.
-import { daysLeft, fmt } from './dates.ts';
+import { daysLeft, fmt, iso } from './dates.ts';
 import type { Action } from './action.ts';
 import { MIN_SPAN, num } from './order.ts';
 
@@ -103,6 +103,15 @@ export function forecast<T extends FcLot>(items: FcItem<T>[], data: Map<string, 
   recon.sort((a, b) => a.l.expiry_date.localeCompare(b.l.expiry_date));
   slow.sort((a, b) => a.target.localeCompare(b.target));
   return { recon, slow };
+}
+
+// Tồn kho cả cửa hàng của sản phẩm, hiện cạnh từng lô: "Tồn 5"; số liệu quá 3 ngày thì kèm ngày "Tồn 5 (05/12)".
+// null: bản sao cũ trên máy chưa có cột tồn. "Tồn —": sản phẩm không có trong file tồn.
+export function stockText(p: { stock_qty?: number | null; stock_at?: string | null } | null | undefined, today = new Date()): { text: string; out: boolean } | null {
+  if (!p || p.stock_qty === undefined) return null;
+  if (p.stock_qty === null) return { text: 'Tồn —', out: false };
+  const q = Number(p.stock_qty), old = p.stock_at && !fresh(p.stock_at, today);
+  return { text: `Tồn ${num(q)}${old ? ` (${fmt(iso(new Date(p.stock_at!))).slice(0, 5)})` : ''}`, out: q <= 0 };
 }
 
 export const targetLabel = (k: TargetKind) => k === 'return' ? 'ngày báo trả' : k === 'discount' ? 'ngày dán giảm giá' : 'HSD';

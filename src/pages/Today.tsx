@@ -5,7 +5,7 @@ import ZoneChips from '../components/ZoneChips.tsx';
 import LotSearchBar, { useLotSearch } from '../components/LotSearch.tsx';
 import { loadBatches, onResume, updateBatchOffline, useSync } from '../lib/offline.ts';
 import { actionFor, type Action } from '../lib/action.ts';
-import { forecast, reconMeta, slowMeta, type FcData } from '../lib/forecast.ts';
+import { forecast, reconMeta, slowMeta, stockText, type FcData } from '../lib/forecast.ts';
 import { restockGaps, restockMeta, WINDOW_DAYS, type Gap, type RestockRow } from '../lib/restock.ts';
 import { unaccent } from '../lib/cadencia.ts';
 import { STAT_DAYS } from '../lib/order.ts';
@@ -336,7 +336,7 @@ export default function Today({ member, rev, onHistory }: { member: Member; rev?
 
 function TodayRow({ x, by, open, write, checked, onToggle, onMark }: { x: Item; by: By; open: boolean; write: boolean; checked?: boolean; onToggle: () => void; onMark: (s: string) => void }) {
   const p = x.l.products, shelf = x.l.shelves?.name ?? 'Chưa gắn kệ', vendor = p.vendors?.name || p.vendors?.code;
-  const where = by === 'ke' ? (vendor ?? '') : shelf, who = whoLine(x.l, useNames());
+  const where = by === 'ke' ? (vendor ?? '') : shelf, who = whoLine(x.l, useNames()), stock = stockText(p);
   return (
     <div className="li">
       <button className="trow" aria-expanded={checked === undefined ? open : undefined} aria-pressed={checked} onClick={onToggle}>
@@ -346,7 +346,7 @@ function TodayRow({ x, by, open, write, checked, onToggle, onMark }: { x: Item; 
           <span className="trow-name">{pname(p)}</span>
           <span className={`trow-meta ${x.tone}`}>{x.meta}{where && <span className="mute"> · {where}</span>}</span>
         </span>
-        <span className="trow-qty num">SL {x.l.qty}</span>
+        <span className="trow-qty num">SL {x.l.qty}{stock && <span className={'stk' + (stock.out ? ' out' : '')}>{stock.text}</span>}</span>
       </button>
       {open && (
         <div className="trow-more">

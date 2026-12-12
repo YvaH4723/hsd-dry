@@ -1,6 +1,7 @@
 // Bộ giải mã: dùng BarcodeDetector có sẵn (Android Chrome), không có thì dùng WASM tự host (iPhone).
 // Dùng lại đúng thư viện đã thử ở trang thử quét (public/thu-quet/lib).
-const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code'];
+// Chỉ mã vạch sản phẩm, cố ý không đọc QR (bao bì hay in QR quảng cáo cạnh mã vạch).
+const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39'];
 const LIB = import.meta.env.BASE_URL + 'thu-quet/lib/';
 export interface Detector { detect(src: CanvasImageSource | ImageBitmap): Promise<{ rawValue: string; format: string }[]> }
 

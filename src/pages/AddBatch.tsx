@@ -16,7 +16,7 @@ const LAST_SHELF = 'hsd.lastShelf';
 type Msg = { text: string; tone?: 'bad' | 'ok' | 'warn' } | null;
 const NO_DATE: DateVal = { exp: null, mfg: null, empty: true };
 
-// Nhập lô nhanh: quét mã SP (hoặc QR kệ), nhớ kệ vừa dùng, Lưu xong quét tiếp ngay.
+// Nhập lô nhanh: quét mã vạch SP, nhớ kệ vừa dùng, Lưu xong quét tiếp ngay.
 export default function AddBatch({ member, initial }: { member: Member; initial?: Product }) {
   const store = member.store_id;
   const { shelves } = useShelves(store);
@@ -56,8 +56,6 @@ export default function AddBatch({ member, initial }: { member: Member; initial?
   const pickShelf = (id: string) => { setShelf(id); try { localStorage.setItem(LAST_SHELF, id); } catch { /* */ } };
 
   async function onCode(code: string) {
-    const sh = shelves.find(s => s.qr_code === code || s.qr_code === code.replace(/^KE:/, ''));
-    if (sh) { pickShelf(sh.id); setMsg({ text: 'Đã chọn kệ ' + sh.name, tone: 'ok' }); return; }
     const n = ++seq.current;
     setMsg({ text: 'Đang tìm ' + code + '…' });
     try {
