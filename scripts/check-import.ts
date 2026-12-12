@@ -9,6 +9,7 @@ import { actionFor, indexTerms, type Action } from '../src/lib/action.ts';
 import { forecast, slowMeta, stockText } from '../src/lib/forecast.ts';
 import { checkLine, needsCheck } from '../src/lib/check.ts';
 import { MIN_RISE, restockGaps, restockMeta, type RestockRow } from '../src/lib/restock.ts';
+import { addItem, giftSum, giftText, newBox, shortOf, sumLines, type GiftItem } from '../src/lib/gift.ts';
 import { applyOutbox, type Op } from '../src/lib/offline.ts';
 
 // Quy tắc nghiệp vụ trong kế hoạch
@@ -383,6 +384,31 @@ assert.deepEqual(lastMonths(1, new Date(2026, 11, 31)), ['2026-12-01']);
   assert.deepEqual(stockText({ stock_qty: null, stock_at: null }, T), { text: 'Tồn —', out: false });
   assert.equal(stockText({}, T), null);
   console.log('tồn cạnh lô ok');
+}
+
+// Hộp quà: cộng dồn món quét lại, tiền mỗi hộp × số hộp, phí tính mỗi hộp, giảm giá trừ một lần trên cả đơn.
+{
+  const it = (key: string, price: number | null, o: Partial<GiftItem> = {}): GiftItem => ({ key, ax: key, name: 'Món ' + key, price, unit: null, qty: 1, at: '2026-12-12', ...o });
+  let b = newBox('1', 'Chị Lan', '2026-12-12');
+  assert.deepEqual([giftSum(b).total, sumLines(b)], [0, []]);
+  b = addItem(addItem(addItem(b, it('A', 45000)), it('B', 120000)), it('A', 45000));
+  assert.deepEqual(b.items.map(i => [i.key, i.qty]), [['A', 2], ['B', 1]]);                          // quét lại: cộng 1, không thêm dòng
+  assert.equal(giftSum(b).total, 210000); assert.deepEqual(sumLines(b), []);                         // một hộp, không phí: chỉ hiện tổng
+  const big = { ...b, boxes: 10, wrap: 30000, work: 10000, discount: 100000 };
+  assert.deepEqual(giftSum(big), { goods: 210000, perBox: 250000, sub: 2500000, total: 2400000, noPrice: 0, tooMuch: false });
+  assert.deepEqual(sumLines(big), [['Tiền hàng', 210000], ['Vỏ hộp', 30000], ['Công gói', 10000], ['Tiền 1 hộp', 250000], ['10 hộp', 2500000], ['Giảm giá', -100000]]);
+  assert.deepEqual(sumLines({ ...b, discount: 10000 }), [['Tiền hàng', 210000], ['Giảm giá', -10000]]);
+  assert.deepEqual(sumLines({ ...b, wrap: 5000, discount: 10000 }).slice(2), [['Cộng', 215000], ['Giảm giá', -10000]]);
+  const over = giftSum({ ...b, discount: 999999 }); assert.deepEqual([over.total, over.tooMuch], [0, true]);   // không bao giờ ra tiền âm
+  assert.equal(giftSum(addItem(b, it('C', null))).noPrice, 1);
+  assert.equal(addItem(b, it('A', 50000)).items[0].price, 50000);                                    // quét lại lấy giá mới
+  const ed = { ...b, items: b.items.map(i => ({ ...i, price: 40000, edited: true })) };
+  assert.equal(addItem(ed, it('A', 50000)).items[0].price, 40000);                                   // giá tự nhập không bị ghi đè
+  assert.equal(addItem(b, it('A', null)).items[0].price, 45000);                                     // lần này không tra được giá: giữ giá cũ
+  assert.equal(giftSum(addItem(newBox('2', '', ''), it('K', 185000, { unit: 'KG', qty: 0.35 }))).total, 64750);
+  assert.ok(shortOf(it('A', 1, { qty: 2, stock_qty: 15 }), 10)); assert.ok(!shortOf(it('A', 1, { qty: 2, stock_qty: 20 }), 10)); assert.ok(!shortOf(it('A', 1), 10));
+  assert.match(giftText(big, '12/12/2026'), /1\. Món A\n   2 × 45\.000đ = 90\.000đ\n2\. [\s\S]*Giảm giá: -100\.000đ\nTỔNG CỘNG: 2\.400\.000đ/);
+  console.log('hộp quà ok');
 }
 
 const [cadPath, conPath] = process.argv.slice(2);

@@ -373,3 +373,36 @@ button.danger-solid { background: #dc2626; color: #fff; }
 /* select nằm trong nhãn chữ nhỏ: giữ 16px để iPhone không tự phóng to trang */
 .lbl select, .lbl input { font-size: 16px; }
 @media (max-width: 400px) { .label-row:not(.keep) { flex-wrap: wrap; } .label-row:not(.keep) .grow { flex-basis: 100%; } .label-row .grow { min-width: 0; overflow-wrap: anywhere; } }
+
+/* ---------- Hộp quà ---------- */
+.gift-row { padding: 12px 8px 12px 14px; }
+.gift-row > * + * { margin-top: 6px; }
+.gift-row .gift-name { font-weight: 550; overflow-wrap: anywhere; }
+.gift-row .calc { flex-wrap: wrap; }
+.gift-row .price { flex: 1 0 84px; }
+.gift-row .price input { width: 84px; }
+.gift-row .price button { min-height: 40px; padding: 0 7px; font-size: 14.5px; }
+.gift-row .price input { min-height: 40px; padding: 0 8px; font-size: 16px; }
+.gift-row .line { flex: 0 0 auto; min-width: 78px; margin-left: auto; padding-right: 6px; text-align: right; font-weight: 650; }
+.gift-fees { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 10px; }
+.gift-fees .lbl { margin: 0; color: var(--mute); font-size: 13.5px; font-weight: 550; }
+.gift-fees .lbl input { display: block; margin-top: 6px; color: var(--ink); font-weight: 600; }
+.gift-fees .lbl .stepper { margin-top: 6px; grid-template-columns: 42px 1fr 42px; gap: 4px; }
+.gift-fees .lbl .stepper input { margin: 0; }
+.gift-total { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.gift-total b { font-size: 22px; font-weight: 750; letter-spacing: -.01em; }
+/* Màn đưa cho khách: phủ kín, che thanh trên / thanh dưới và mọi thông tin nội bộ. */
+.bill { position: fixed; inset: 0; z-index: 10; overflow-y: auto; overscroll-behavior: contain; background: var(--surface); color: var(--ink); }
+.bill-in { max-width: 560px; margin: 0 auto; padding: calc(22px + env(safe-area-inset-top)) 18px calc(24px + env(safe-area-inset-bottom)); }
+.bill h2 { font-size: 24px; font-weight: 750; overflow-wrap: anywhere; }
+.bill-list { list-style: none; margin: 16px 0 0; padding: 0; border-top: 1.5px solid var(--line-strong); }
+.bill-list li { display: flex; gap: 14px; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.bill-list li > div { min-width: 0; overflow-wrap: anywhere; font-size: 16.5px; font-weight: 550; }
+.bill-list li .note { font-size: 14.5px; font-weight: 400; margin-top: 2px; }
+.bill-list li > b { flex: none; font-size: 16.5px; font-weight: 650; }
+.bill-sum { margin: 12px 0 0; display: grid; grid-template-columns: 1fr auto; gap: 8px 14px; font-size: 16px; }
+.bill-sum dt { color: var(--ink-2); } .bill-sum dd { margin: 0; text-align: right; font-weight: 600; }
+.bill-total { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin-top: 14px; padding-top: 14px; border-top: 1.5px solid var(--line-strong); font-size: 18px; font-weight: 700; }
+.bill-total b { font-size: 30px; font-weight: 800; letter-spacing: -.02em; }
+.bill .note.center { margin-top: 14px; }
+.bill .stack { margin-top: 20px; }

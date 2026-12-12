@@ -11,13 +11,15 @@ const INAPP = /Zalo/i.test(ua) ? 'Zalo' : /FBAN|FBAV|FB_IAB|Messenger/i.test(ua)
 
 const CAM_KEY = 'hsd.camera';
 
-export default function Scanner({ onCode, auto = false }: { onCode: (code: string) => void; auto?: boolean }) {
+// once: màn nào quét là cộng tiền / cộng số thì bật. Để máy đứng yên trên một món chỉ tính một lần; đưa mã ra khỏi khung 2,5 giây rồi quét lại mới tính tiếp.
+export default function Scanner({ onCode, auto = false, once = false }: { onCode: (code: string) => void; auto?: boolean; once?: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const want = useRef(false);
   const starting = useRef(false);
   const alive = useRef(true);
   const last = useRef({ code: '', at: 0 });
+  const seen = useRef(new Map<string, number>());
   const cb = useRef(onCode); cb.current = onCode;
   const [on, setOn] = useState(false);
   const [msg, setMsg] = useState('');
@@ -27,7 +29,11 @@ export default function Scanner({ onCode, auto = false }: { onCode: (code: strin
 
   const emit = (code: string) => {
     const now = Date.now();
-    if (code === last.current.code && now - last.current.at < 2500) return;
+    if (once) {                                              // hai bộ đọc trả cùng một mã có / không số 0 đầu: coi là một
+      const k = code.replace(/^0+/, ''), at = seen.current.get(k) ?? 0;
+      seen.current.set(k, now);
+      if (now - at < 2500) return;
+    } else if (code === last.current.code && now - last.current.at < 2500) return;
     last.current = { code, at: now };
     navigator.vibrate?.(60);
     cb.current(code);

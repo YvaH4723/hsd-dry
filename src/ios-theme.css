@@ -66,6 +66,7 @@
 :root[data-ui="ios"] select { border-color: transparent; background: var(--surface); border-radius: 12px; }
 /* Ô nhập trên nền trang: màu thẻ; trong thẻ (.panel): xám nhạt; trong khung sửa (.li-edit nền xám): lại màu thẻ. */
 :root[data-ui="ios"] .panel input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+:root[data-ui="ios"] .gift-row input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 :root[data-ui="ios"] .panel select { background: var(--surface-2); }
 :root[data-ui="ios"] .li-edit input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 :root[data-ui="ios"] .li-edit select { background: var(--surface); }

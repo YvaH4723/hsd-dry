@@ -6,6 +6,7 @@ import Login from './pages/Login.tsx';
 import Products from './pages/Products.tsx';
 import Import from './pages/Import.tsx';
 import Labels from './pages/Labels.tsx';
+import Gifts, { GIFT_KEY } from './pages/Gifts.tsx';
 import Sales from './pages/Sales.tsx';
 import Orders from './pages/Orders.tsx';
 import Shelves from './pages/Shelves.tsx';
@@ -31,7 +32,7 @@ const cachedMember = (uid?: string): Member | null => {
 };
 
 type Tab = 'today' | 'expiry' | 'products' | 'orders' | 'more';
-type Sub = 'terms' | 'import' | 'settings' | 'members' | 'history' | 'data' | 'labels' | 'sales' | 'shelves' | null;
+type Sub = 'terms' | 'import' | 'settings' | 'members' | 'history' | 'data' | 'labels' | 'sales' | 'shelves' | 'gifts' | null;
 const TITLE: Record<Tab, string> = { today: 'Hôm nay', expiry: 'Hết hạn', products: 'Sản phẩm', orders: 'Đặt hàng', more: 'Khác' };
 // Đặt hàng dùng hằng ngày nên ra thanh dưới; Kệ vào Khác (và nút ở Hết hạn).
 const NAV: [Tab | 'add', string, IconName][] = [['today', 'Hôm nay', 'today'], ['expiry', 'Hết hạn', 'expiry'], ['add', 'Thêm lô', 'plus'], ['products', 'Sản phẩm', 'box'], ['orders', 'Đặt hàng', 'cart']];
@@ -143,9 +144,9 @@ export default function App() {
 
 // Đăng xuất chỉ trên máy này (máy khác cùng tài khoản vẫn giữ đăng nhập).
 async function logout(pending: number) {
-  if (!await ask(pending ? { title: `Còn ${pending} thay đổi chưa gửi`, body: 'Đăng xuất bây giờ thì các thay đổi này bị bỏ. Nên đợi có mạng cho gửi xong rồi mới đăng xuất.', ok: 'Vẫn đăng xuất', danger: true }
-    : { title: 'Đăng xuất khỏi máy này?', body: 'Dữ liệu lưu trên máy sẽ được xóa. Đăng nhập lại để dùng tiếp.', ok: 'Đăng xuất' })) return;
-  try { localStorage.removeItem(MEMBER_KEY); localStorage.removeItem('hsd.zones'); localStorage.removeItem('hsd.names'); localStorage.removeItem('hsd.lastShelf'); } catch { /* */ }
+  if (!await ask(pending ? { title: `Còn ${pending} thay đổi chưa gửi`, body: 'Đăng xuất bây giờ thì các thay đổi này và các hộp quà trên máy bị bỏ. Nên đợi có mạng cho gửi xong rồi mới đăng xuất.', ok: 'Vẫn đăng xuất', danger: true }
+    : { title: 'Đăng xuất khỏi máy này?', body: 'Dữ liệu lưu trên máy (kể cả các hộp quà) sẽ được xóa. Đăng nhập lại để dùng tiếp.', ok: 'Đăng xuất' })) return;
+  try { localStorage.removeItem(MEMBER_KEY); localStorage.removeItem('hsd.zones'); localStorage.removeItem('hsd.names'); localStorage.removeItem('hsd.lastShelf'); localStorage.removeItem(GIFT_KEY); } catch { /* */ }
   try {                                                                 // gỡ thông báo của tài khoản này trên máy, người sau tự bật lại
     const sub = await (await navigator.serviceWorker?.getRegistration())?.pushManager.getSubscription();
     if (sub) { await supabase.from('push_subs').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); }
@@ -166,11 +167,12 @@ function More({ member, email, uid, sub, setSub, rev }: { member: Member; email?
   if (sub) return (
     <>
       <button className="back" onClick={() => setSub(null)}><Icon name="back" size={20} />Khác</button>
-      {sub === 'shelves' ? <Shelves member={member} rev={rev} /> : sub === 'labels' ? <Labels member={member} /> : sub === 'sales' ? <Sales member={member} /> : sub === 'terms' ? <Terms member={member} /> : sub === 'import' ? <Import member={member} /> : sub === 'settings' ? <Settings member={member} /> : sub === 'members' ? <Members member={member} myId={uid} /> : sub === 'history' ? <History member={member} />
+      {sub === 'gifts' ? <Gifts member={member} /> : sub === 'shelves' ? <Shelves member={member} rev={rev} /> : sub === 'labels' ? <Labels member={member} /> : sub === 'sales' ? <Sales member={member} /> : sub === 'terms' ? <Terms member={member} /> : sub === 'import' ? <Import member={member} /> : sub === 'settings' ? <Settings member={member} /> : sub === 'members' ? <Members member={member} myId={uid} /> : sub === 'history' ? <History member={member} />
         : <><h2 className="title">Dữ liệu và sao lưu</h2><SyncPanel store={member.store_id} /><Backup store={member.store_id} /></>}
     </>
   );
   const items: [Exclude<Sub, null>, IconName, string, string][] = [
+    ['gifts', 'gift', 'Hộp quà', 'Quét các món khách chọn vào một hộp, cho khách xem giá từng món và tổng tiền'],
     ['shelves', 'shelf', 'Kệ', 'Xem lô theo từng kệ, thêm / sửa kệ, khu'],
     ['sales', 'trend', 'Hàng bán chạy', 'Bán chạy, sắp hết cần đặt, bán chậm (từ file tồn kho)'],
     ['labels', 'printer', 'In biển tên', 'Quét sản phẩm cần in biển, xuất Excel cho phần mềm in'],
