@@ -150,6 +150,22 @@ export async function localPriceSearch(q: string, limit = 1000): Promise<LocalPr
   return items.filter(p => p.ax_code.toUpperCase().startsWith(ax) || words.every(w => p.s.includes(w))).slice(0, limit);
 }
 
+// Gợi ý hộp quà: danh mục quầy + bảng giá chung lưu trên máy, các lô đang theo dõi (để né hàng gần hạn), món cả quầy đã ẩn.
+// lots = null: chưa đọc được lô nên không biết hạn.
+export interface GiftHidden { ax_code: string; name: string }
+export async function giftData(store: string) {
+  const [{ products }, { items }, lots, r] = await Promise.all([local(), prices(), loadBatches(store, {}).catch(() => null),   // tải cùng lúc: mất mạng thì mỗi lượt tự thử lại mất ~7 giây
+    supabase.from('gift_hidden').select('ax_code,name').eq('store_id', store).is('deleted_at', null).order('name').limit(1000)]);
+  if (!products.length) throw new Error(NO_SNAPSHOT);
+  const hidden: GiftHidden[] = r.error ? (await get<GiftHidden[]>('giftHidden')) ?? [] : r.data;
+  if (!r.error) await put('giftHidden', hidden);
+  return { products, prices: items, lots, hidden };
+}
+export async function setGiftHidden(store: string, x: GiftHidden, hide: boolean) {
+  const { error } = await supabase.from('gift_hidden').upsert({ store_id: store, ...x, deleted_at: hide ? null : new Date().toISOString() }, { onConflict: 'store_id,ax_code' });
+  if (error) throw new Error(isNet(error) ? 'Đang mất mạng: ẩn món cần có mạng.' : error.message);
+}
+
 export async function localFindByCode(raw: string): Promise<Product | null> {
   const { products, byCode, byAx } = await local();
   if (!products.length) throw new Error(NO_SNAPSHOT);

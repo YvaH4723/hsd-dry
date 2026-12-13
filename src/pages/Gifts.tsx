@@ -8,6 +8,8 @@ import { fmt, iso } from '../lib/dates.ts';
 import { stockText } from '../lib/forecast.ts';
 import { addItem, giftSum, giftText, GIFT_NOTE, lineTotal, newBox, priceText, qtyText, repriced, shortOf, sumLines, type GiftBox, type GiftItem } from '../lib/gift.ts';
 import Scanner from '../components/Scanner.tsx';
+import NumIn from '../components/NumIn.tsx';
+import GiftIdeas from './GiftIdeas.tsx';
 import Icon from '../components/Icon.tsx';
 import { ask } from '../components/Ask.tsx';
 
@@ -46,6 +48,7 @@ export default function Gifts({ member }: { member: Member }) {
   const store = member.store_id;
   const [boxes, setBoxes] = useState<GiftBox[]>(() => load(store));
   const [openId, setOpenId] = useState<string | null>(null);
+  const [idea, setIdea] = useState(false);
   const [name, setName] = useState('');
   const [unsaved, setUnsaved] = useState(false);
   useEffect(() => {
@@ -64,6 +67,9 @@ export default function Gifts({ member }: { member: Member }) {
       }} />
   </>;
 
+  if (idea) return <GiftIdeas member={member} back={() => { setIdea(false); scrollTo(0, 0); }}
+    use={b => { setBoxes(bs => [b, ...bs]); setIdea(false); setOpenId(b.id); scrollTo(0, 0); }} />;
+
   function create() {
     const b = newBox(crypto.randomUUID(), name.trim() || `Hộp quà ${boxes.length + 1}`, today());
     setBoxes([b, ...boxes]); setName(''); setOpenId(b.id); scrollTo(0, 0);
@@ -76,6 +82,7 @@ export default function Gifts({ member }: { member: Member }) {
         <label className="lbl" htmlFor="gift-new">Tên khách (để trống cũng được)</label>
         <input id="gift-new" value={name} maxLength={60} placeholder="Ví dụ: Chị Lan" onChange={e => setName(e.target.value)} />
         <button type="submit" className="pri block"><Icon name="plus" size={18} />Tạo hộp quà mới</button>
+        <button type="button" className="block" onClick={() => { setIdea(true); scrollTo(0, 0); }}><Icon name="gift" size={18} />Gợi ý hộp theo số tiền</button>
       </form>
       {boxes.length > 0 && <>
         <div className="sec"><h2>Các hộp đang có</h2><span className="cnt">{boxes.length}</span></div>
@@ -268,20 +275,6 @@ function Stepper({ label, value, set, dec, sm }: { label: string; value: number;
       <button type="button" aria-label={`Thêm 1: ${label}`} disabled={value >= 9999} onClick={() => set(Math.min(9999, value + 1))}><Icon name="plus" /></button>
     </div>
   );
-}
-
-// Ô số: đang gõ thì để nguyên chữ số, rời ô thì hiện có dấu chấm. Tiền tổng nhảy theo ngay khi gõ. Để trống = min.
-function NumIn({ label, value, set, min = 0, max = 999_999_999, dec, hint = '0', auto, done }: { label: string; value: number; set: (n: number) => void; min?: number; max?: number; dec?: boolean; hint?: string; auto?: boolean; done?: () => void }) {
-  const [t, setT] = useState<string | null>(null);
-  return <input inputMode={dec ? 'decimal' : 'numeric'} autoComplete="off" aria-label={label} placeholder={hint} autoFocus={auto}
-    value={t ?? (value ? value.toLocaleString('vi-VN', { maximumFractionDigits: 3 }) : '')}
-    onFocus={e => { setT(value ? String(value).replace('.', ',') : ''); const el = e.currentTarget; requestAnimationFrame(() => el.select()); }}
-    onChange={e => {
-      const v = dec ? e.target.value.replace(/\./g, ',').replace(/[^\d,]/g, '') : e.target.value.replace(/\D/g, '');
-      setT(v); set(Math.min(max, Math.round((parseFloat(v.replace(',', '.')) || 0) * 1000) / 1000 || min));
-    }}
-    onKeyDown={e => e.key === 'Enter' && e.currentTarget.form == null && e.currentTarget.blur()}
-    onBlur={() => { setT(null); done?.(); }} />;
 }
 
 // Màn đưa cho khách: chỉ tên món, số lượng, giá, tổng tiền. Không hiện tồn kho, mã nội bộ.

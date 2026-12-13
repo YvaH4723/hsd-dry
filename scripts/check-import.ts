@@ -10,6 +10,7 @@ import { forecast, slowMeta, stockText } from '../src/lib/forecast.ts';
 import { checkLine, needsCheck } from '../src/lib/check.ts';
 import { MIN_RISE, restockGaps, restockMeta, type RestockRow } from '../src/lib/restock.ts';
 import { addItem, giftSum, giftText, newBox, shortOf, sumLines, type GiftItem } from '../src/lib/gift.ts';
+import { ideaPool, ideaSum, kindOf, suggestMany, swapItem } from '../src/lib/giftIdea.ts';
 import { applyOutbox, type Op } from '../src/lib/offline.ts';
 
 // Quy tắc nghiệp vụ trong kế hoạch
@@ -423,6 +424,39 @@ assert.deepEqual(lastMonths(1, new Date(2026, 11, 31)), ['2026-12-01']);
   assert.ok(shortOf(it('A', 1, { qty: 2, stock_qty: 15 }), 10)); assert.ok(!shortOf(it('A', 1, { qty: 2, stock_qty: 20 }), 10)); assert.ok(!shortOf(it('A', 1), 10));
   assert.match(giftText(big, '12/12/2026'), /1\. Món A\n   2 × 45\.000đ = 90\.000đ\n2\. [\s\S]*Giảm giá: -100\.000đ\nTỔNG CỘNG: 2\.400\.000đ/);
   console.log('hộp quà ok');
+}
+
+// Gợi ý hộp quà: xếp loại theo nhóm hàng + tên; chỉ món còn tồn, không gần hạn; tổng trong mức lệch; đổi món giữ đúng loại và tầm tiền.
+{
+  const BIS = 'BISCUITS', CAN = 'CANDIES / GUMS AND CHOCOLATE', NUT = 'SNACK / NUTS / DRIED FRUITS / DRIED MEAT', HOT = 'HOT AND COLD DRINK (Tea/Coffee/Drinking powder)', BRK = 'BREAKFAST';
+  const k = (c: string, n: string) => kindOf(c, n);
+  assert.deepEqual([k(BIS, 'Loacker Gift Box Bánh xốp 250g'), k(BIS, 'Vị Fish sauce rice paper'), k(CAN, 'Lindt Sô-cô-la đen 100g'), k(CAN, 'Xylitol Chewing Gum'), k(CAN, 'Milka Chocolate Pere Noel')], ['cake', null, 'choco', null, null]);
+  assert.deepEqual([k(NUT, 'Hạt điều rang muối'), k(NUT, "Lay's Snack Classic"), k(HOT, 'Twinings Trà Earl Grey'), k(HOT, 'Lavazza Cà phê hạt'), k(HOT, 'G7 3in1 Coffee'), k(BRK, 'Bonne Maman Mứt mơ 370g'), k(BRK, 'Granola Mix Almond & Honey')], ['nut', null, 'tea', 'coffee', null, 'honey', null]);
+  assert.deepEqual([k('WINE', 'Mateus Rose (375ml)'), k('WINE', 'Merlot 750ml'), k('WINE', 'Art de Vivre Rouge'), k('SPIRITS', 'Jinro Soju (360ml)'), k('SPIRITS', 'Whisky 40% (70cl)'), k('CHAMPAGNE', 'Mumm (0.75L)'), k('PASTA', 'Barilla')], [null, 'wine', 'wine', null, 'spirits', 'champagne', null]);
+
+  const p = (ax: string, category: string, name: string, price: number | null, stock_qty: number | null = 9) => ({ ax_code: ax, name, name_vi: null, brand: ax, price, category, stock_qty, stock_at: null });
+  const lot = (ax: string, expiry_date: string, status = 'on_shelf') => ({ expiry_date, status, products: { ax_code: ax } });
+  const few = ideaPool([p('A', BIS, 'Cake A', 100), p('B', BIS, 'Cake B', 100, 0), p('C', BIS, 'Cake C', 100, null), p('D', BIS, 'Cake D', 100), p('E', BIS, 'Cake E', 100), p('F', BIS, 'Cake F', 100), p('W', 'WINE', 'Wine', null, null)],
+    [{ ...p('W', 'WINE', 'Wine', 500, 3), unit: null }, { ...p('K', 'WINE', 'Wine K', 500), unit: 'KG' }, { ...p('A', BIS, 'Cake A', 120), unit: null }],
+    [lot('A', '2027-03-13'), lot('A', '2027-09-01'), lot('D', '2027-03-12'), lot('E', '2027-12-01', 'discounted')], new Set(['F']), '2026-12-13');
+  assert.deepEqual(few.map(i => [i.ax, i.price, i.stock_qty, i.exp, i.other]), [['A', 100, 9, '2027-03-13', 120], ['W', 500, 3, null, null]]);   // B hết, C chưa rõ tồn, D dưới 3 tháng, E giảm giá, F bị ẩn, K hàng cân
+
+  let seed = 7; const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const many = ideaPool([BIS, CAN, NUT, HOT, BRK].flatMap((c, n) => Array.from({ length: 40 }, (_, i) => p(`${n}-${i}`, c, ['Cake', 'Chocolate', 'Almond', i % 2 ? 'Tea' : 'Coffee', 'Honey'][n], 20000 + i * 11000)))
+    .concat(Array.from({ length: 30 }, (_, i) => p('W' + i, 'WINE', 'Wine', 150000 + i * 60000))), [], [], new Set(), '2026-12-13');
+  for (const style of ['none', 'some', 'main'] as const) for (const goods of [500000, 1000000, 2000000]) {
+    const o = { goods, tol: goods * .05, style, drink: 'wine' as const }, r = suggestMany(many, o, [7, 6, 7], rand);
+    assert.deepEqual(r.boxes.map(b => b.length), [7, 6, 7], style + goods);
+    for (const b of r.boxes) {
+      assert.ok(Math.abs(ideaSum(b) - goods) <= o.tol); assert.equal(new Set(b.map(i => i.key)).size, b.length);
+      assert.equal(b.filter(i => i.kind === 'wine').length, style === 'none' ? 0 : 1);
+      const to = swapItem(many, b, 1, o, new Set(), rand)!;
+      assert.ok(to.kind === b[1].kind && !b.includes(to) && Math.abs(ideaSum(b) - b[1].price + to.price - goods) <= o.tol);
+    }
+  }
+  const no = suggestMany(many, { goods: 9e6, tol: 45e4, style: 'none', drink: 'wine' }, [7], rand); assert.ok(!no.boxes.length && no.nearest! < 9e6);   // tầm tiền quá cao: báo, không đưa hộp sai tiền
+  assert.deepEqual(suggestMany(many, { goods: 2e6, tol: 1e5, style: 'main', drink: 'champagne' }, [7], rand), { boxes: [], nearest: null });           // không còn sâm panh nào
+  console.log('gợi ý hộp quà ok');
 }
 
 const [cadPath, conPath] = process.argv.slice(2);
