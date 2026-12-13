@@ -36,7 +36,7 @@ function LossBox({ store }: { store: string }) {
         const x = data.find(d => d.kind === k) ?? { kind: k, lots: 0, qty: 0, money: 0, no_price: 0 };
         return <div key={k}>{t}: {x.lots} lô · {x.qty} cái · {Number(x.money).toLocaleString('vi-VN')} đ{x.no_price > 0 && ` (${x.no_price} lô chưa có giá)`}</div>;
       })}
-      <p className="note">Tiền tính theo giá bán gốc × số lượng hiện tại.</p>
+      <p className="note">Tiền tính theo giá bán gốc × số lượng lúc hủy / dán.</p>
     </div>
   );
 }
