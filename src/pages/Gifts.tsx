@@ -22,11 +22,11 @@ const real = (n: unknown) => Number(n) > 0 ? Number(n) : null;
 async function fromProduct(p: Product): Promise<GiftItem> {
   // Bảng giá chung trên máy: lấy đơn vị tính (kg…), bù giá còn thiếu, và báo khi hai bảng ghi khác nhau.
   const x = p.ax_code ? await localPriceByCode(p.ax_code).catch(() => null) : null;
-  const price = real(p.price) ?? real(x?.price);
+  const price = real(p.price) ?? real(x?.price), st = p.stock_qty == null && x?.stock_qty != null ? x : p;   // món có trong danh mục nhưng file tồn xếp quầy khác
   return { key: p.ax_code?.toUpperCase() ?? p.id, ax: p.ax_code, name: pname(p), price, unit: x?.unit ?? null, qty: 1, at: today(),
-    other: x && real(x.price) !== price ? real(x.price) : null, stock_qty: p.stock_qty, stock_at: p.stock_at };
+    other: x && real(x.price) !== price ? real(x.price) : null, stock_qty: st.stock_qty, stock_at: st.stock_at };
 }
-const fromPrice = (x: PriceItem): GiftItem => ({ key: x.ax_code.toUpperCase(), ax: x.ax_code, name: pname(x), price: real(x.price), unit: x.unit, qty: 1, at: today() });
+const fromPrice = (x: PriceItem): GiftItem => ({ key: x.ax_code.toUpperCase(), ax: x.ax_code, name: pname(x), price: real(x.price), unit: x.unit, qty: 1, at: today(), stock_qty: x.stock_qty, stock_at: x.stock_at });
 
 // Quầy Dry trước, rồi bảng giá cả cửa hàng. Mạng treo quá 8 giây: tìm trong bản lưu trên máy.
 // Trả null: chắc chắn không có. Ném lỗi: chưa tra được.
@@ -139,7 +139,7 @@ function BoxView({ store, b, set, back, remove }: { store: string; b: GiftBox; s
     const note = (ax: string | null, price: number | null, stock?: string) => [ax, real(price) ? money(price) : 'Chưa có giá', stock].filter(Boolean).join(' · ');
     const list: Hit[] = [
       ...r.data.map(p => ({ key: p.id, name: pname(p), note: note(p.ax_code, p.price, stockText(p)?.text), get: () => fromProduct(p) })),
-      ...more.filter(x => !dry.has(x.ax_code)).map(x => ({ key: x.ax_code, name: pname(x), note: note(x.ax_code, x.price), get: async () => fromPrice(x) })),
+      ...more.filter(x => !dry.has(x.ax_code)).map(x => ({ key: x.ax_code, name: pname(x), note: note(x.ax_code, x.price, stockText(x)?.text), get: async () => fromPrice(x) })),
     ];
     setMsg(list.length ? null : { text: `Không tìm thấy “${q}”. Thử bớt chữ, hoặc bấm Nhập tay.`, tone: 'warn' });
     setHits(list.length ? { q, list } : null);

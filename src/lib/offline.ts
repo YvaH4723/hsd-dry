@@ -98,9 +98,10 @@ export async function refreshSnapshot(store: string, forcePrices = false) {
 
 // ---------- bảng tra giá cả cửa hàng (price_items) trên máy: tra giá khi mất mạng ----------
 // ~26 nghìn món, lưu gọn dạng mảng (~3–4 MB). Tải riêng, chạy nền SAU bản sao chính (đứt mạng giữa chừng không hỏng dữ liệu lô),
-// tối đa 1 lần/ngày, hoặc ngay sau khi nhập Master Data. Chỉ đọc vào bộ nhớ khi tra lần đầu (không làm chậm lúc mở app).
-type PriceRow = [ax: string, name: string, vi: string | null, price: number, unit: string | null, cat: string | null, codes: string];
-export interface LocalPrice { ax_code: string; name: string; name_vi: string | null; price: number; unit: string | null; category: string | null }
+// tối đa 1 lần/ngày, hoặc ngay sau khi nhập Master Data / file tồn. Chỉ đọc vào bộ nhớ khi tra lần đầu (không làm chậm lúc mở app).
+type PriceRow = [ax: string, name: string, vi: string | null, price: number, unit: string | null, cat: string | null, codes: string,
+  stock?: number | null, stockAt?: string | null];       // bản lưu cũ trên máy chưa có 2 ô này
+export interface LocalPrice { ax_code: string; name: string; name_vi: string | null; price: number; unit: string | null; category: string | null; stock_qty?: number | null; stock_at?: string | null }
 const PRICE_STALE = 24 * 3600 * 1000;
 let priceMem: { items: (LocalPrice & { s: string })[]; byCode: Map<string, LocalPrice>; byAx: Map<string, LocalPrice> } | null = null;
 let pricing: Promise<void> | null = null;
@@ -111,9 +112,9 @@ export function refreshPrices(store: string, force = false): Promise<void> {
       emit({ prices: info ?? null });
       if (!force && info && Date.now() - info.at < PRICE_STALE) return;
       if (!navigator.onLine) return;
-      const rows = await fetchAll<{ ax_code: string; name: string; name_vi: string | null; price: number; unit: string | null; category: string | null; codes: string[] | null }>(
-        (a, b) => supabase.from('price_items').select('ax_code,name,name_vi,price,unit,category,codes').eq('store_id', store).order('ax_code').range(a, b) as any);
-      const packed: PriceRow[] = rows.map(r => [r.ax_code, r.name, r.name_vi, Number(r.price), r.unit, r.category, (r.codes ?? []).join(',')]);
+      const rows = await fetchAll<{ ax_code: string; name: string; name_vi: string | null; price: number; unit: string | null; category: string | null; codes: string[] | null; stock_qty: number | null; stock_at: string | null }>(
+        (a, b) => supabase.from('price_items').select('ax_code,name,name_vi,price,unit,category,codes,stock_qty,stock_at').eq('store_id', store).order('ax_code').range(a, b) as any);
+      const packed: PriceRow[] = rows.map(r => [r.ax_code, r.name, r.name_vi, Number(r.price), r.unit, r.category, (r.codes ?? []).join(','), r.stock_qty, r.stock_at]);
       const at = Date.now();
       await put('prices', packed);
       await put('pricesInfo', { n: packed.length, at });
@@ -127,8 +128,8 @@ async function prices() {
   if (priceMem) return priceMem;
   const rows = (await get<PriceRow[]>('prices')) ?? [];
   const items: (LocalPrice & { s: string })[] = [], byCode = new Map<string, LocalPrice>(), byAx = new Map<string, LocalPrice>();
-  for (const [ax_code, name, name_vi, price, unit, category, codes] of rows) {
-    const p = { ax_code, name, name_vi, price, unit, category, s: unaccent(`${name} ${name_vi ?? ''}`) };
+  for (const [ax_code, name, name_vi, price, unit, category, codes, stock_qty, stock_at] of rows) {
+    const p = { ax_code, name, name_vi, price, unit, category, stock_qty, stock_at, s: unaccent(`${name} ${name_vi ?? ''}`) };
     items.push(p); byAx.set(ax_code.toUpperCase(), p);
     for (const c of codes ? codes.split(',') : []) byCode.set(c, p);
   }

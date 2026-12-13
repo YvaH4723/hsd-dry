@@ -29,7 +29,7 @@ export default function Products({ member, onAdd, rev }: { member: Member; onAdd
   const [scanPrice, setScanPrice] = useState<PriceItem | null>(null);
   const [scanCode, setScanCode] = useState('');
   const [adopting, setAdopting] = useState(false);
-  const [px, setPx] = useState<PriceItem[]>([]);    // món ngoài quầy Dry khớp tìm kiếm (chỉ tra giá)
+  const [px, setPx] = useState<PriceItem[]>([]);    // món ngoài quầy Dry khớp tìm kiếm (chỉ xem giá, tồn)
   const scanOn = useRef(false); scanOn.current = scan;
   const scanSeq = useRef(0);
   const [ncTb, setNcTb] = useState(false);
@@ -148,7 +148,7 @@ export default function Products({ member, onAdd, rev }: { member: Member; onAdd
       {rows != null && px.length > 0 && (
         <>
           {rows.length > 0 && list(rows)}
-          <div className="sec"><h2>Ngoài quầy Dry · chỉ tra giá</h2></div>
+          <div className="sec"><h2>Ngoài quầy Dry · giá và tồn</h2></div>
           <div className="list">{px.map(x => <PriceRow key={x.ax_code} x={x} />)}</div>
         </>
       )}

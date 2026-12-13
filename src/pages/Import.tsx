@@ -316,6 +316,7 @@ function MasterImport({ store }: { store: string }) {
 
 // Tồn kho (file On-hand inventory hoặc Stock On Hand của D365): cập nhật số tồn hàng quầy Dry của một kho,
 // thêm sản phẩm còn tồn mà app chưa có. Không đụng tên, giá, NCC, lô HSD của sản phẩm đã có.
+// Món quầy khác: chỉ ghi số tồn vào bảng giá chung (price_items) để xem ở Sản phẩm, Hộp quà.
 const WH_KEY = 'hsd.stock-wh';
 const vnDay = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });   // YYYY-MM-DD
 // Tên file On-hand_inventory_<ticks .NET>.xlsx cho biết lúc xuất file.
@@ -403,9 +404,23 @@ function StockImport({ store }: { store: string }) {
       let cleared = 0;
       if (!f.truncated) { const { data, error } = await supabase.rpc('clear_stock', { p_store: store, p_before: runAt, p_day: day }); if (error) throw error; cleared = data ?? 0; }
       await supabase.from('import_runs').insert({ store_id: store, kind: 'stock', added: added.length, updated: n });
-      setMsg(`Xong: cập nhật tồn ${n} sản phẩm, thêm mới ${added.length}${revive.length ? `, mở lại ${revive.length} món có hàng về lại` : ''}.` + (cleared < 0 ? ` Cảnh báo: ${-cleared} sản phẩm có tồn mà không có trong file — quá nhiều nên KHÔNG xóa số tồn cũ. Kiểm lại file (đúng kho ${wh}, đủ dòng).` : ''));
+      // Tồn mọi món có trong bảng giá chung (hàm 046). Chạy sau cùng: lỗi ở đây không ảnh hưởng số tồn quầy Dry đã ghi.
+      let shop = '', k = 0;
+      try {
+        for (const c of chunks(f.items, 2000)) {
+          setMsg(`Đang ghi tồn các quầy khác ${k.toLocaleString('vi-VN')}/${f.items.length.toLocaleString('vi-VN')}…`);
+          const { error } = await supabase.rpc('set_price_stock', { p_store: store, p_rows: c.map(i => ({ ax: i.ax, q: i.qty })) });
+          if (error) throw error;
+          k += c.length;
+        }
+        if (!f.truncated) {
+          const { data, error } = await supabase.rpc('clear_price_stock', { p_store: store, p_before: runAt }); if (error) throw error;
+          if (data < 0) shop = ` Cảnh báo: ${-data} món quầy khác có tồn từ lần trước mà không có trong file nên vẫn giữ số cũ. Kiểm lại file có xuất đủ các quầy không.`;
+        }
+      } catch (e: any) { shop = ' Cảnh báo: chưa ghi được hết tồn các quầy khác (' + e.message + '). Chọn lại file để làm tiếp.'; }
+      setMsg(`Xong: cập nhật tồn ${n} sản phẩm quầy Dry, thêm mới ${added.length}${revive.length ? `, mở lại ${revive.length} món có hàng về lại` : ''}.` + (cleared < 0 ? ` Cảnh báo: ${-cleared} sản phẩm có tồn mà không có trong file — quá nhiều nên KHÔNG xóa số tồn cũ. Kiểm lại file (đúng kho ${wh}, đủ dòng).` : '') + shop);
       setRows(null);
-      refreshSnapshot(store);
+      refreshSnapshot(store, true);   // kèm bảng giá trên máy (có số tồn quầy khác)
     } catch (e: any) { setMsg('Lỗi khi ghi (chọn lại file để làm tiếp): ' + e.message); }
     setBusy(false);
   }
@@ -413,7 +428,7 @@ function StockImport({ store }: { store: string }) {
   return (
     <div className="panel">
       <h2>Tồn kho</h2>
-      <p className="note">File On-hand inventory (cột Item number) hoặc Stock On Hand (cột Product ID) xuất từ hệ thống cửa hàng. Chỉ lấy hàng quầy Dry (Dry Food, Non-Food) của kho đã chọn; bỏ Fresh, Beverage, thu ngân, lounge. Cập nhật số tồn, thêm sản phẩm còn tồn mà app chưa có. Không sửa tên, giá, NCC, lô HSD.</p>
+      <p className="note">File On-hand inventory (cột Item number) hoặc Stock On Hand (cột Product ID) xuất từ hệ thống cửa hàng. Hàng quầy Dry (Dry Food, Non-Food) của kho đã chọn: cập nhật số tồn, thêm sản phẩm còn tồn mà app chưa có; không sửa tên, giá, NCC, lô HSD. Món quầy khác có trong bảng giá: chỉ ghi số tồn để xem ở Sản phẩm và Hộp quà.</p>
       <input type="file" accept=".xlsx,.xls" aria-label="Chọn file tồn kho" disabled={busy} onChange={e => { pick(e.target.files?.[0]); e.target.value = ''; }} />
       {f && (
         <>
@@ -431,9 +446,9 @@ function StockImport({ store }: { store: string }) {
             <div><b>{my.length}</b>SP quầy Dry</div>
             <div><b className="ok">{my.filter(i => i.qty > 0).length}</b>Còn tồn</div>
             {!old && <div><b className="ok">{added.length}</b>Thêm mới</div>}
-            <div><b className="mute">{(f.items.length - my.length) + f.other}</b>Quầy khác (bỏ)</div>
+            <div><b className="mute">{f.items.length - my.length}</b>Quầy khác{old && ' (bỏ)'}</div>
           </div>
-          {unsure > 0 && <p className="note">{unsure} sản phẩm còn tồn chưa có trong app và file không ghi nhóm hàng (thường là Fresh, đồ uống) nên không thêm.</p>}
+          {unsure > 0 && <p className="note">{unsure} sản phẩm còn tồn chưa có trong app và file không ghi nhóm hàng (thường là Fresh, đồ uống) nên không thêm vào danh mục quầy.</p>}
           {!old && added.slice(0, 10).map(i => <p className="note" key={i.ax}>Thêm: {i.ax} {i.name} · tồn {i.qty}</p>)}
           <button className="pri block" disabled={busy || !my.length} onClick={apply}>Xác nhận ghi</button>
         </>

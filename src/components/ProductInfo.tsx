@@ -7,6 +7,7 @@ import { canWrite } from '../supabase.ts';
 import Scanner from './Scanner.tsx';
 import { describeTerm, termAt, termFor, type Cfg } from '../lib/action.ts';
 import { TermEditor } from '../pages/Terms.tsx';
+import { stockText } from '../lib/forecast.ts';
 import Icon from './Icon.tsx';
 import { ask } from './Ask.tsx';
 
@@ -172,8 +173,9 @@ export default function ProductInfo({ p, member, terms, onChange }: { p: Product
   );
 }
 
-// Món ngoài quầy Dry (từ bảng tra giá): chỉ tên và giá, không mở được như sản phẩm Dry.
+// Món ngoài quầy Dry (từ bảng tra giá): chỉ tên, giá, tồn; không mở được như sản phẩm Dry.
 export function PriceRow({ x }: { x: PriceItem }) {
+  const st = stockText(x);
   return (
     <div className="li label-row keep">
       <div className="grow" style={{ padding: '10px 0 10px 14px' }}>
@@ -181,7 +183,10 @@ export function PriceRow({ x }: { x: PriceItem }) {
         {x.name_vi && <div className="note">{x.name}</div>}
         <div className="note num">{[x.ax_code, x.category].filter(Boolean).join(' · ')}</div>
       </div>
-      <div className="pi-price num" style={{ padding: '0 14px', whiteSpace: 'nowrap' }}>{money(x.price)}{x.unit ? <span className="note"> /{x.unit.toLowerCase()}</span> : null}</div>
+      <div style={{ padding: '0 14px', whiteSpace: 'nowrap', textAlign: 'right' }}>
+        <div className="pi-price num">{money(x.price)}{x.unit ? <span className="note"> /{x.unit.toLowerCase()}</span> : null}</div>
+        {st && <div className="note num"><span className={'stk' + (st.out ? ' out' : '')}>{st.text}</span></div>}
+      </div>
     </div>
   );
 }

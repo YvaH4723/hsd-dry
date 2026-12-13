@@ -1,13 +1,13 @@
 // Nhập tồn kho từ 2 kiểu file xuất của D365:
 // - "On-hand inventory" (cột Item number, Warehouse, Physical inventory): đủ hàng của một cửa hàng, KHÔNG có nhóm hàng.
 // - "Stock On Hand" (cột Product ID, Warehouse ID, Category Name Level 1-8): có nhóm hàng, hay bị cắt khi xuất nhiều kho.
-// Chỉ lấy hàng quầy Dry: Dry Food (nhóm 101) và Non-Food. Bỏ Fresh, Beverage, thu ngân, lounge, POSM, đồ dùng nội bộ.
+// Đọc hàng mọi quầy; hàng quầy Dry = Dry Food (nhóm 101) và Non-Food (xem `mine`). Quầy khác chỉ ghi tồn vào bảng giá chung.
 import { unaccent } from './cadencia.ts';
 
 export const STOCK_COLS = ['Item number', 'Product ID'];
 // dry: true/false khi file có nhóm hàng; null khi không có (app tự xét theo danh mục đang có).
 export interface StockItem { ax: string; name: string; nameSearch: string; brand: string; vendorCode: string; group: string; category: string; dry: boolean | null; qty: number }
-export interface StockFile { items: StockItem[]; warehouses: string[]; truncated: boolean; other: number; hasCat: boolean }
+export interface StockFile { items: StockItem[]; warehouses: string[]; truncated: boolean; hasCat: boolean }
 export interface Known { active: boolean; dept_group: string | null; deleted_at?: string | null }
 
 const txt = (v: unknown) => String(v ?? '').trim();
@@ -20,7 +20,7 @@ export const NONFOOD_AX = /^[HCEO]/;
 export function parseStock(rows: Record<string, unknown>[], wh: string): StockFile {
   const by = new Map<string, StockItem>(), whs = new Set<string>();
   const hasCat = rows.some(r => 'Category Name Level 2' in r);
-  let truncated = false, other = 0;
+  let truncated = false;
   for (const r of rows) {
     const w = txt(r['Warehouse ID'] ?? r['Warehouse']), ax = txt(r['Product ID'] ?? r['Item number']).toUpperCase();
     if (/exceeded|omitted/i.test(w + ' ' + ax)) { truncated = true; continue; }   // dòng cảnh báo cuối file (cột đầu tùy kiểu file)
@@ -29,7 +29,6 @@ export function parseStock(rows: Record<string, unknown>[], wh: string): StockFi
     if (w !== wh) continue;
     const l1 = txt(r['Category Name Level 1']), l2 = txt(r['Category Name Level 2']), l3 = txt(r['Category Name Level 3']);
     const dry = hasCat ? isDry(l1, l2) : null;
-    if (dry === false) { other++; continue; }
     const q = Number(String(r['Physical Inventory Quantity'] ?? r['Physical inventory'] ?? '').replace(/,/g, '')) || 0;
     const it = by.get(ax);
     if (it) { it.qty += q; continue; }
@@ -41,7 +40,7 @@ export function parseStock(rows: Record<string, unknown>[], wh: string): StockFi
   }
   const items = [...by.values()];
   items.forEach(i => { i.qty = Math.round(i.qty * 1000) / 1000; });             // 13.000000000000002 → 13
-  return { items, warehouses: [...whs].sort(), truncated, other, hasCat };
+  return { items, warehouses: [...whs].sort(), truncated, hasCat };
 }
 
 // Hàng của quầy mình? File có nhóm hàng thì theo nhóm. Không có thì: sản phẩm đã có trong app và thuộc file Cadencia của quầy

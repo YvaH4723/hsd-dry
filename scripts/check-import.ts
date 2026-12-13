@@ -133,7 +133,7 @@ console.log('Quy tắc: OK');
 
 // Stock On Hand: chỉ lấy Dry của đúng kho, cộng các dòng theo lô, làm tròn số lẻ.
 {
-  const { parseStock } = await import('../src/lib/stock.ts');
+  const { mine, parseStock } = await import('../src/lib/stock.ts');
   const row = (w: string, ax: string, q: number, l1: string, l2: string, l3 = 'NA', v = 'AFF 01') => ({ 'Warehouse ID': w, 'Product ID': ax, 'Product Name': ax + ' name', 'Physical Inventory Quantity': q, 'Vendor ID': v, 'Category Name Level 1': l1, 'Category Name Level 2': l2, 'Category Name Level 3': l3 });
   const s = parseStock([
     row('RGSHN', 'F1', 13.000000000000002, '1 - FOOD', '101 - DRY FOOD', '10101 - SWEET GROCERY'),
@@ -146,10 +146,11 @@ console.log('Quy tắc: OK');
     { 'Warehouse ID': 'Exported data exceeded the allowed volume. Some data may have been omitted.' },
   ], 'RGSHN');
   const f1 = s.items.find(i => i.ax === 'F1')!;
-  assert.ok(s.items.length === 2 && f1.qty === 15 && f1.group === 'sweet' && f1.category === 'SWEET GROCERY' && f1.vendorCode === 'AFF01', 'stock: Dry + gộp lô');
-  assert.ok(s.items.some(i => i.ax === 'H1'), 'stock: lấy Non-Food');
-  assert.ok(s.truncated && s.other === 3 && s.warehouses.join() === 'RGSHN,RGSVLB', 'stock: cảnh báo file bị cắt, đếm hàng quầy khác');
-  const { mine } = await import('../src/lib/stock.ts');
+  assert.ok(s.items.filter(i => mine(i)).length === 2 && f1.qty === 15 && f1.group === 'sweet' && f1.category === 'SWEET GROCERY' && f1.vendorCode === 'AFF01', 'stock: Dry + gộp lô');
+  assert.ok(s.items.some(i => i.ax === 'H1' && mine(i)), 'stock: lấy Non-Food');
+  assert.ok(s.truncated && s.warehouses.join() === 'RGSHN,RGSVLB', 'stock: cảnh báo file bị cắt');
+  // Món quầy khác vẫn đọc ra (ghi tồn vào bảng giá chung) nhưng không bao giờ vào danh mục quầy Dry, kể cả khi app đã biết món đó.
+  assert.deepEqual(s.items.filter(i => !mine(i, { active: true, dept_group: null })).map(i => [i.ax, i.qty]), [['F2', 5], ['W1', 5], ['N1', 5]]);
   const oh = parseStock([
     { 'Item number': 'F9', 'Product name': 'Dry snack', Warehouse: 'RGSTBP', 'Physical inventory': 4, 'Brand Description': 'X' },
     { 'Item number': 'F8', 'Product name': 'Fresh milk', Warehouse: 'RGSTBP', 'Physical inventory': 2 },
