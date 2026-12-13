@@ -1,5 +1,7 @@
 // Đặt hàng: xếp loại từng sản phẩm theo tồn + số bán, gợi ý số lượng đặt, gợi ý NCC cần đặt.
 // Số bán là ước lượng từ các file tồn kho (tồn giảm giữa 2 lần nhập ≈ đã bán), cùng cách tính với trang Hàng bán chạy.
+import { unaccent } from './cadencia.ts';
+
 export interface Stat { sold: number; span: number }        // span: số ngày có số liệu trong khoảng xét
 export type Tag = 'out' | 'low' | 'fast' | 'slow' | 'new';
 export interface Info { stock: number; rate: number | null; days: number | null; tag: Tag | null; suggest: number | null }
@@ -36,6 +38,15 @@ export function infoText(i: Info): string {
   if (i.days != null && i.rate) parts.push(i.days === 0 ? 'đã hết' : `đủ ${num(i.days)} ngày`);
   if (i.tag === 'slow') parts.push(`${STAT_DAYS} ngày không bán được cái nào`);
   return parts.join(' · ');
+}
+
+// Tên file đặt hàng: tên NCC đứng đầu vì Zalo cắt bớt khúc giữa tên file. Bỏ "Công ty TNHH Thương mại…" ở đầu cho lộ tên riêng.
+const CO = /^(cong ty|cty|chi nhanh|tnhh|co phan|cp|mtv|(mot|hai) thanh vien|thuong mai|tm|dich vu|dv|san xuat|sx|xuat nhap khau|xnk|thuc pham|tp|hang tieu dung|phan phoi|phat trien|dau tu|nong nghiep|hop tac xa|cn|va) /;
+export function orderFile(name: string, code: string, ymd: string): string {
+  let s = unaccent(name).replace(/[^a-z0-9]+/g, ' ').trim();
+  while (CO.test(s)) s = s.replace(CO, '');
+  const ncc = s.replace(/\b[a-z]/g, c => c.toUpperCase()).slice(0, 40).trim();
+  return [ncc, code.replace(/[^\w-]/g, ''), 'dat-hang', ymd].filter(Boolean).join('-').replace(/ /g, '-') + '.xlsx';
 }
 
 // Gợi ý NCC cần đặt: đếm món hết hàng / sắp hết / bán chạy của từng NCC (chỉ hàng đang bán).

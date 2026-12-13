@@ -491,7 +491,11 @@ const [cadPath, conPath] = process.argv.slice(2);
     ]);
     assert.deepEqual(mp.map(x => [x.ax_code, x.price, x.unit, x.category]), [['F200602', 60000, null, 'SWEET GROCERY'], ['F4', 900, 'G', 'SWEET GROCERY']]);
     assert.ok(mp[1].codes.includes('0036000291452'));
-    const { classify, vendorHints } = await import('../src/lib/order.ts');
+    const { classify, orderFile, vendorHints } = await import('../src/lib/order.ts');
+    assert.equal(orderFile('Công Ty Cổ Phần Hồ Tiêu Việt', 'LS0843', '20261213'), 'Ho-Tieu-Viet-LS0843-dat-hang-20261213.xlsx');
+    assert.equal(orderFile('Cty TNHH Sản Xuất & Thương Mại Hato', 'LS2006', '20261213'), 'Hato-LS2006-dat-hang-20261213.xlsx');
+    assert.equal(orderFile('Chưa có NCC', '', '20261213'), 'Chua-Co-Ncc-dat-hang-20261213.xlsx');
+    assert.equal(orderFile('Công ty TNHH', 'LS1', '20261213'), 'Tnhh-LS1-dat-hang-20261213.xlsx');   // chỉ có chữ chung: không để trống tên
     const c = (stock: number | null, sold?: number, span?: number) => classify(stock, sold == null ? undefined : { sold, span: span! }, 14);
     assert.deepEqual(c(0, 28, 14), { stock: 0, rate: 2, days: 0, tag: 'out', suggest: 28 });            // hết hàng: đủ 14 ngày × 2/ngày
     assert.deepEqual(c(null, 5, 2), { stock: 0, rate: null, days: 0, tag: 'out', suggest: null });       // hết, chưa đủ số liệu để gợi ý

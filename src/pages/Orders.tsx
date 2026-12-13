@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, canWrite, type Member } from '../supabase.ts';
 import { fetchAll, findByCode, listVendors, pname, PRODUCT_COLS, searchProducts, vendorProducts, type Product, type Vendor } from '../lib/db.ts';
 import { isNet, localSelling, selling } from '../lib/offline.ts';
-import { classify, infoText, LATE_DAYS, LOW_DAYS, STAT_DAYS, TAG_TEXT, tagRank, vendorHints, type Info, type Stat, type Tag } from '../lib/order.ts';
+import { classify, infoText, LATE_DAYS, LOW_DAYS, orderFile, STAT_DAYS, TAG_TEXT, tagRank, vendorHints, type Info, type Stat, type Tag } from '../lib/order.ts';
 import { fmt, iso } from '../lib/dates.ts';
 import { saveXlsx } from '../lib/xlsxSave.ts';
 import Scanner from '../components/Scanner.tsx';
@@ -30,7 +30,6 @@ const vkey = (l: Line) => (l.status === 'draft' ? l.products.vendor_id : l.vendo
 const codes = (p: Product) => { const cs = [...new Set((p.barcodes ?? []).map(b => b.code))]; return cs.filter(c => !cs.some(o => o !== c && c === '0' + o)).join(', '); };
 const day = (s: string) => fmt(iso(new Date(s)));
 const ago = (s: string) => Math.floor((Date.now() - Date.parse(s)) / 864e5);
-const ymd = () => iso(new Date()).replace(/-/g, '');
 const errText = (e: any) => isNet(e) ? 'Đang mất mạng: đặt hàng cần có mạng.' : 'Lỗi: ' + (e?.message ?? e);
 const byName = (a: Line, b: Line) => pname(a.products).localeCompare(pname(b.products), 'vi');
 
@@ -204,8 +203,8 @@ export default function Orders({ member }: { member: Member }) {
       ws['!cols'] = [{ wch: 10 }, { wch: 16 }, { wch: 44 }, { wch: 44 }, { wch: 7 }, { wch: 8 }, { wch: 24 }];
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Đặt hàng');
-      const file = `dat-hang-${(code || 'chua-co-ncc').replace(/[^\w-]/g, '')}-${again ? iso(new Date(when)).replace(/-/g, '') : ymd()}.xlsx`;
-      if (!await saveXlsx(wb, file) || again) return;
+      const file = orderFile(name, code, iso(new Date(when)).replace(/-/g, ''));
+      if (!await saveXlsx(wb, file, `${name}${code ? ` (${code})` : ''} · Đặt hàng ngày ${day(when)} · ${rows.length} món`) || again) return;
       const { error } = await supabase.rpc('order_mark', { p_store: store, p_ids: rows.map(l => l.id), p_when: when });   // cả đợt trong 1 lệnh
       if (error) throw error;
       await loadLines();
