@@ -199,6 +199,19 @@ console.log('Quy tắc: OK');
   assert.equal(decodeRuns(rowRuns(smear)), null);
   assert.equal(gridRow(smear), '8935149551002');
   assert.equal(gridRow([...smear].reverse()), null);   // chiều ngược: không đoán
+  // Mã in ngược màu (vạch trắng trên nền đỏ, hộp bánh 8906033744350): ảnh đảo màu vẫn ra đúng mã như ảnh thường.
+  const { scanBoth, sharpen, toGray } = await import('../src/lib/ean.ts');
+  const pic = (code: string, bar: number[], bg: number[]) => {
+    const w = [12, ...enc(code, 1).map(x => x / 10), 12].flatMap((n, i) => Array<number[]>(n * 3).fill(i % 2 ? bar : bg)), h = 40;
+    const g = toGray({ width: w.length, height: h, data: Uint8ClampedArray.from(Array(h).fill(w.flatMap(c => [...c, 255])).flat()) } as unknown as ImageData);
+    const c = scanBoth(g, w.length, h);
+    assert.equal(scanBoth(sharpen(g, w.length, h), w.length, h), c, 'làm nét xong vẫn ra cùng mã');
+    return c;
+  };
+  const RED = [184, 0, 30], WHITE = [245, 240, 238], BLACK = [17, 17, 17];
+  assert.equal(pic('8906033744350', BLACK, WHITE), '8906033744350');
+  assert.equal(pic('8906033744350', WHITE, RED), '8906033744350', 'vạch trắng nền đỏ');
+  assert.equal(pic('8936091201908', WHITE, BLACK), '8936091201908', 'vạch trắng nền đen');
   console.log('ean ok');
 }
 // Dự báo bán kịp hạn + đối soát tồn D365 (migration 040). today cố định để không phụ thuộc ngày chạy.

@@ -170,7 +170,7 @@ function BoxView({ store, b, set, back, remove }: { store: string; b: GiftBox; s
     <div ref={root} className="page">
       <button className="back" onClick={back}><Icon name="back" size={20} />Các hộp quà</button>
       <input aria-label="Tên khách" value={b.name} maxLength={60} onChange={e => { const name = e.target.value; set(x => ({ ...x, name })); }} onBlur={() => set(x => x.name.trim() ? x : { ...x, name: 'Hộp quà' })} />
-      <Scanner once onCode={onCode} />
+      <Scanner onCode={onCode} />
       {msg && <p className={`msg ${msg.tone ?? ''}`} role="status" style={{ whiteSpace: 'pre-line' }}>{msg.text}</p>}
       {miss.map(m => (
         <div className="panel" key={m.code} role="alert">

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { getDetector } from '../lib/scanner.ts';
-import { scanImage } from '../lib/ean.ts';
+import { getDetector, readPhoto, readVideo } from '../lib/scanner.ts';
+import { beep, beepOn, setBeep, wakeBeep } from '../lib/beep.ts';
 import Icon from './Icon.tsx';
 
 // Màn quét duy nhất của app. Chỉ bật camera khi bấm nút; giữ camera mở để quét liên tục nhiều món
@@ -11,37 +11,36 @@ const INAPP = /Zalo/i.test(ua) ? 'Zalo' : /FBAN|FBAV|FB_IAB|Messenger/i.test(ua)
 
 const CAM_KEY = 'hsd.camera';
 
-// once: màn nào quét là cộng tiền / cộng số thì bật. Để máy đứng yên trên một món chỉ tính một lần; đưa mã ra khỏi khung 2,5 giây rồi quét lại mới tính tiếp.
-export default function Scanner({ onCode, auto = false, once = false }: { onCode: (code: string) => void; auto?: boolean; once?: boolean }) {
+// Để máy đứng yên trên một món chỉ tính một lần; đưa mã ra khỏi khung 2,5 giây rồi quét lại mới tính tiếp.
+export default function Scanner({ onCode, auto = false }: { onCode: (code: string) => void; auto?: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const want = useRef(false);
   const starting = useRef(false);
   const alive = useRef(true);
-  const last = useRef({ code: '', at: 0 });
   const seen = useRef(new Map<string, number>());
   const cb = useRef(onCode); cb.current = onCode;
   const [on, setOn] = useState(false);
+  const [ok, setOk] = useState(0);                                 // khung ngắm nháy xanh khi đọc được (iPhone không rung được từ web)
   const [msg, setMsg] = useState('');
   const [typed, setTyped] = useState('');
   const [cams, setCams] = useState<MediaDeviceInfo[]>([]);        // camera sau (hoặc tất cả nếu máy không ghi tên)
   const [torch, setTorch] = useState<boolean | null>(null);        // null: máy / trình duyệt không cho bật đèn
+  const [zoom, setZoom] = useState<boolean | null>(null);          // phóng 2×; null: máy / trình duyệt không cho chỉnh
+  const [sound, setSound] = useState(beepOn);
 
-  const emit = (code: string) => {
-    const now = Date.now();
-    if (once) {                                              // hai bộ đọc trả cùng một mã có / không số 0 đầu: coi là một
-      const k = code.replace(/^0+/, ''), at = seen.current.get(k) ?? 0;
-      seen.current.set(k, now);
-      if (now - at < 2500) return;
-    } else if (code === last.current.code && now - last.current.at < 2500) return;
-    last.current = { code, at: now };
-    navigator.vibrate?.(60);
+  const emit = (code: string, photo = false) => {
+    const now = Date.now(), k = code.replace(/^0+/, ''), at = seen.current.get(k) ?? 0;   // hai bộ đọc trả cùng một mã có / không số 0 đầu: coi là một
+    seen.current.set(k, now);
+    if (!photo && now - at < 2500) return;
+    setOk(now);
+    navigator.vibrate?.(60); beep();
     cb.current(code);
   };
 
   async function start() {
     if (stream.current || starting.current) return;
-    starting.current = true;
+    starting.current = true; wakeBeep();
     let s: MediaStream | undefined;
     try {
       setMsg('Đang mở camera…');
@@ -50,15 +49,18 @@ export default function Scanner({ onCode, auto = false, once = false }: { onCode
       let det: Awaited<ReturnType<typeof getDetector>> | null = null;
       getDetector().then(d => { det = d; }).catch(() => {});
       const id = localStorage.getItem(CAM_KEY);
-      const size = { width: { ideal: 1280 }, height: { ideal: 720 } };
+      const size = { width: { ideal: 1920 }, height: { ideal: 1080 } };   // mã nhỏ cần hình nét; máy không có thì tự lấy cỡ gần nhất
       s = await navigator.mediaDevices.getUserMedia({ audio: false, video: id ? { deviceId: { exact: id }, ...size } : { facingMode: { ideal: 'environment' }, ...size } })
         .catch(e => { if (!id || e?.name === 'NotAllowedError') throw e; localStorage.removeItem(CAM_KEY); return navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, ...size } }); });
       // Bấm Tắt hoặc rời màn trong lúc đang mở camera: nhả camera ngay.
       if (!want.current || !alive.current || document.hidden) { s.getTracks().forEach(t => t.stop()); setMsg(''); return; }
       stream.current = s; setOn(true); setMsg('');
       const track = s.getVideoTracks()[0], caps: any = track.getCapabilities?.() ?? {};
+      const z0 = (track.getSettings() as any).zoom || 1;
+      tune.current = { ...(caps.focusMode?.includes('continuous') && { focusMode: 'continuous' }), ...(caps.zoom && { zoom: z0 }) };
       setTorch(caps.torch ? false : null);
-      if (caps.focusMode?.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as any] }).catch(() => {});
+      setZoom(caps.zoom?.max >= z0 * 2 ? false : null);
+      if (tune.current.focusMode) tuneTo({}).catch(() => {});
       navigator.mediaDevices.enumerateDevices().then(ds => {
         const all = ds.filter(d => d.kind === 'videoinput'), back = all.filter(d => /back|rear|sau|environment/i.test(d.label));
         setCams(back.length >= 2 ? back : all);
@@ -73,17 +75,13 @@ export default function Scanner({ onCode, auto = false, once = false }: { onCode
         if (stream.current === cur && !v.videoWidth) { v.play().catch(() => {}); setMsg('Camera chưa lên hình? Bấm Tắt camera rồi Bật lại, hoặc dùng Chụp ảnh.'); }
       }, 2500);
       s.getVideoTracks()[0].addEventListener('ended', () => { want.current = false; stop(); setMsg('Camera bị ngắt. Bấm Bật camera lại.'); });
-      // Xen kẽ: khung lẻ dùng ZXing, khung chẵn dùng bộ đọc dự phòng (mã sát mép nhãn, vạch in mảnh).
-      let odd = false;
+      let step = 0;
       const loop = async () => {
         if (stream.current !== cur) return;
         if (v.readyState >= 2) {
-          try {
-            if ((odd = !odd) && det) { const r = await det.detect(v); if (r[0]) emit(r[0].rawValue); }
-            else { const c = scanImage(v, v.videoWidth, v.videoHeight); if (c) emit(c); }
-          } catch { /* khung hỏng, bỏ qua */ }
+          try { const c = await readVideo(v, det, step++); if (c && stream.current === cur) emit(c); } catch { /* khung hỏng, bỏ qua */ }
         }
-        setTimeout(loop, 120);
+        setTimeout(loop, 80);
       };
       loop();
     } catch (e: any) {
@@ -100,15 +98,26 @@ export default function Scanner({ onCode, auto = false, once = false }: { onCode
     localStorage.setItem(CAM_KEY, next.deviceId);
     stop(); want.current = true; await start();
   }
+  // Mỗi lần chỉnh camera là thay cả bộ: gửi kèm nét, đèn, zoom đang bật để cái này không làm mất cái kia.
+  const tune = useRef<{ focusMode?: string; torch?: boolean; zoom?: number }>({});
+  async function tuneTo(x: typeof tune.current) {
+    const next = { ...tune.current, ...x };
+    await stream.current?.getVideoTracks()[0]?.applyConstraints({ advanced: [next as any] });
+    tune.current = next;
+  }
   async function toggleTorch() {
-    const t = stream.current?.getVideoTracks()[0];
-    if (!t || torch === null) return;
-    try { await t.applyConstraints({ advanced: [{ torch: !torch } as any] }); setTorch(!torch); }
+    try { await tuneTo({ torch: !torch }); setTorch(!torch); }
     catch { setTorch(null); setMsg('Máy này không cho bật đèn từ trình duyệt.'); }
   }
+  async function toggleZoom() {
+    const z = tune.current.zoom!;
+    try { await tuneTo({ zoom: zoom ? z / 2 : z * 2 }); setZoom(!zoom); }
+    catch { setZoom(null); setMsg('Máy này không cho phóng to từ trình duyệt.'); }
+  }
+  function toggleSound() { setBeep(!sound); setSound(!sound); if (!sound) beep(); }
   function stop() {
     stream.current?.getTracks().forEach(t => t.stop());
-    stream.current = null; setOn(false); setTorch(null);
+    stream.current = null; setOn(false); setTorch(null); setZoom(null);
   }
 
   useEffect(() => {
@@ -128,9 +137,9 @@ export default function Scanner({ onCode, auto = false, once = false }: { onCode
       await new Promise(r => setTimeout(r, 30));   // cho chữ kịp hiện trước khi quét (chạy trên luồng chính)
       const bmp = await createImageBitmap(f, { resizeWidth: 1600, resizeQuality: 'high' }).catch(() => createImageBitmap(f));   // ảnh 12MP làm máy cũ treo
       let code: string | null = null;
-      try { code = (await getDetector().then(d => d.detect(bmp)).catch(() => []))[0]?.rawValue ?? scanImage(bmp, bmp.width, bmp.height, false); }
+      try { code = await readPhoto(bmp); }
       finally { bmp.close(); }
-      code ? emit(code) : setMsg('Không đọc được mã trong ảnh. Chụp gần, đủ sáng, giữ thẳng.');
+      if (code) { setMsg(''); emit(code, true); } else setMsg('Không đọc được mã trong ảnh. Chụp gần, đủ sáng, giữ thẳng.');
     } catch (e: any) { setMsg('Lỗi đọc ảnh: ' + e.message); }
   }
   const submit = () => { const t = typed.trim(); if (t) { (document.activeElement as HTMLElement | null)?.blur(); cb.current(t); setTyped(''); } };
@@ -138,8 +147,10 @@ export default function Scanner({ onCode, auto = false, once = false }: { onCode
   return (
     <div className="panel scanner">
       {INAPP && <p className="msg warn">Bạn đang mở app trong {INAPP}, camera có thể bị bật toàn màn hình rồi tắt. Bấm nút ⋯ ở góc → "Mở bằng trình duyệt" (Chrome / Safari), rồi thêm app ra màn hình chính.</p>}
-      <div className="viewport" hidden={!on}><video ref={video} playsInline muted /><div className="guide" />
+      <div className="viewport" hidden={!on}><video ref={video} playsInline muted /><div key={ok} className={`guide${ok ? ' ok' : ''}`} />
         <div className="camtools">
+          <button aria-label={sound ? 'Tắt tiếng bíp' : 'Bật tiếng bíp'} aria-pressed={sound} onClick={toggleSound}><Icon name={sound ? 'sound' : 'mute'} size={20} /></button>
+          {zoom !== null && <button className={`zoom${zoom ? ' on' : ''}`} aria-label={zoom ? 'Về cỡ thường' : 'Phóng to 2 lần'} aria-pressed={zoom} onClick={toggleZoom}>2×</button>}
           {torch !== null && <button className={torch ? 'on' : ''} aria-label={torch ? 'Tắt đèn pin' : 'Bật đèn pin'} aria-pressed={torch} onClick={toggleTorch}><Icon name="flash" size={20} /></button>}
           {cams.length > 1 && <button aria-label="Đổi camera" onClick={flip}><Icon name="flip" size={20} /></button>}
         </div>

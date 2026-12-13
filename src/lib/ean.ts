@@ -144,16 +144,42 @@ export function scanGray(g: Uint8Array, w: number, h: number, deep = false, unti
   return null;
 }
 
-// Từ ảnh / khung camera: lấy vùng giữa (khung ngắm), chuyển xám rồi quét.
-const cv = typeof document !== 'undefined' ? document.createElement('canvas') : null;
-export function scanImage(src: CanvasImageSource, W: number, H: number, crop = true): string | null {
-  if (!cv || !W || !H) return null;
-  const sw = crop ? Math.round(W * 0.9) : W, sh = crop ? Math.round(H * 0.7) : H, k = Math.min(1, 1400 / Math.max(sw, sh));
-  const w = Math.round(sw * k), h = Math.round(sh * k);
-  cv.width = w; cv.height = h;
-  const cx = cv.getContext('2d', { willReadFrequently: true })!;
-  cx.drawImage(src, (W - sw) / 2, (H - sh) / 2, sw, sh, 0, 0, w, h);
-  const d = cx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
-  for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
-  return scanGray(g, w, h, !crop, crop ? Infinity : performance.now() + 2000);   // ảnh chụp (không cắt khung): quét kỹ
+// Ảnh màu → xám. Vạch và nền khác màu mà sáng gần bằng nhau (đen trên đỏ đậm, trắng trên cam) thì đổi xám là mất vạch:
+// khi một kênh đỏ / lục / lam tách rõ hơn hẳn (phương sai gấp đôi, tính ở giữa khung nơi có mã) thì lấy kênh đó.
+export function toGray({ data: d, width: w, height: h }: ImageData): Uint8Array {
+  const W = [[77, 150, 29], [256, 0, 0], [0, 256, 0], [0, 0, 256]];
+  const at = (i: number, [r, g, b]: number[]) => (d[i] * r + d[i + 1] * g + d[i + 2] * b) >> 8;
+  const spread = W.map(c => {
+    let n = 0, s = 0, q = 0;
+    for (let y = Math.floor(h * 0.4); y < h * 0.6; y += 5) for (let x = Math.floor(w * 0.35); x < w * 0.65; x += 3) {   // lấy mẫu thưa cho nhanh
+      const v = at((y * w + x) * 4, c); n++; s += v; q += v * v;
+    }
+    return q / n - (s / n) ** 2;
+  });
+  const top = spread.indexOf(Math.max(...spread)), [r, g, b] = W[spread[top] > 2 * spread[0] ? top : 0], o = new Uint8Array(w * h);
+  for (let i = 0, j = 0; i < o.length; i++, j += 4) o[i] = (d[j] * r + d[j + 1] * g + d[j + 2] * b) >> 8;
+  return o;
+}
+export const negate = (g: Uint8Array) => g.map(v => 255 - v);
+// Làm nét: mỗi điểm đẩy xa khỏi trung bình ô 7×7 quanh nó. Mã hơi mờ, chói, ở xa hoặc cầm nghiêng đọc được nhiều hơn hẳn.
+export function sharpen(g: Uint8Array, w: number, h: number): Uint8Array {
+  const R = 3, n = (2 * R + 1) ** 2, o = new Uint8ClampedArray(g.length), col = new Int32Array(w);   // col: tổng 7 điểm dọc của từng cột
+  const add = (y: number, k: number) => { const r = Math.min(h - 1, Math.max(0, y)) * w; for (let x = 0; x < w; x++) col[x] += k * g[r + x]; };
+  for (let y = -R; y <= R; y++) add(y, 1);
+  for (let y = 0; y < h; y++) {
+    let s = 0;
+    for (let x = -R; x <= R; x++) s += col[Math.min(w - 1, Math.max(0, x))];
+    for (let x = 0, i = y * w; x < w; x++, i++) {
+      o[i] = 4 * g[i] - 3 * s / n;
+      s += col[Math.min(w - 1, x + R + 1)] - col[Math.max(0, x - R)];
+    }
+    add(y + R + 1, 1); add(y - R, -1);
+  }
+  return new Uint8Array(o.buffer);
+}
+// Vạch tối trên nền sáng trước, không ra thì đảo lại để đọc mã in ngược (vạch trắng trên nền đỏ, xanh, đen…).
+// deep (ảnh chụp): quét kỹ, mỗi chiều màu tối đa 2 giây.
+export function scanBoth(g: Uint8Array, w: number, h: number, deep = false): string | null {
+  const run = (x: Uint8Array) => scanGray(x, w, h, deep, deep ? performance.now() + 2000 : Infinity);
+  return run(g) ?? run(negate(g));
 }
