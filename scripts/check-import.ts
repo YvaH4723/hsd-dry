@@ -471,6 +471,22 @@ const [cadPath, conPath] = process.argv.slice(2);
     const N = [{ name: 'Pu-Erh', name_vi: 'Trà Phổ Nhĩ' }, { name: 'Cheese', name_vi: 'Phô mai' }, { name: 'Tomato Sauce' }, { name: 'Tôm khô' }, { name: 'Fresh Milk' }, { name: 'Mì gói' }];
     const g = (q: string) => byAccent(N, q).map(p => p.name).join();
     if (g('phô') !== 'Cheese' || g('tôm') !== 'Tôm khô' || g('mì') !== 'Mì gói') throw new Error('accent3 ' + [g('phô'), g('tôm'), g('mì')]);
+    // Tìm theo đầu từ: "quế hồi" không ra bánh que xông khói, đồ chơi, Squeaky.
+    const { searchWords, wordsHit, unaccent: ua } = await import('../src/lib/cadencia.ts');
+    const S = [{ name: 'Dorkbua Bacon', name_vi: 'Bánh que vị thịt xông khói' }, { name: 'Pet Toy Squeaky Duck', name_vi: 'Đồ chơi vịt' },
+      { name: 'Star Anise', name_vi: 'Hoa hồi' }, { name: 'Cinnamon', name_vi: 'Quế (thanh)' }, { name: 'Gia vị', name_vi: 'Quế hồi khô' }, { name: 'Chocolate Bar' }];
+    const w = (q: string) => S.filter(p => wordsHit(ua(`${p.name_vi} ${p.name}`), searchWords(q))).map(p => p.name).join();
+    assert.equal(w('quế hồi'), 'Gia vị');
+    assert.equal(w('hoi'), 'Star Anise,Gia vị');
+    assert.equal(w('que'), 'Dorkbua Bacon,Cinnamon,Gia vị');   // "que" là đầu từ của "que", "quế"; không khớp "Squeaky"
+    assert.equal(w('thanh'), 'Cinnamon');                       // sau dấu ngoặc vẫn là đầu từ
+    assert.equal(w('choco'), 'Chocolate Bar');                  // gõ dở đầu từ vẫn ra
+    assert.equal(w('khoi'), 'Dorkbua Bacon');
+    assert.deepEqual(searchWords('Quế, hồi*'), ['que', 'hoi']);
+    const h = (q: string) => byAccent(S.filter(p => wordsHit(ua(`${p.name_vi} ${p.name}`), searchWords(q))), q).map(p => p.name).join();
+    assert.equal(h('hồi'), 'Star Anise,Gia vị');
+    assert.equal(h('khô'), 'Gia vị');                           // "khói" bắt đầu bằng "kho" nhưng sai dấu
+    assert.equal(h('quế'), 'Cinnamon,Gia vị');                  // bỏ "Bánh que"
     const { masterVi } = await import('../src/lib/cadencia.ts');
     const mv = masterVi([
       { 'Product ID': 'h101111 ', 'Product Name': "E'mos Tissue", 'Product Name Vi Price Tag': 'Giấy E\'Mos 180 Tờ' },

@@ -9,6 +9,14 @@ export interface CatalogItem {
 export const unaccent = (s: string) =>
   s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
 
+// Tìm theo đầu từ (không dấu): "hoi" khớp "hồi", "hội" nhưng không khớp "khói", "chơi"; "que" không khớp "Squeaky".
+// Chữ gõ chỉ giữ a-z0-9: dùng thẳng được trong bộ lọc gửi máy chủ.
+export const searchWords = (q: string) => unaccent(q).split(/[^a-z0-9]+/).filter(Boolean);
+export const wordsHit = (text: string, words: string[]) => {
+  const t = ' ' + text.replace(/[^a-z0-9]+/g, ' ');
+  return words.every(w => t.includes(' ' + w));
+};
+
 const stripCode = (s: unknown) => String(s ?? '').replace(/^\d+\s*-\s*/, '').trim();
 
 // "Undefined" = chưa có mã. Mã 11–12 số (UPC, file hay mất số 0 đầu) lưu thêm bản 12 và 13 số
@@ -116,10 +124,10 @@ const vn = (x: string) => x.normalize('NFD').toLowerCase()
 export function byAccent<T extends { name: string; name_vi?: string | null }>(list: T[], q: string): T[] {
   if (unaccent(q) === q.toLowerCase()) return list;
   const words = vn(q).split(/\s+/).filter(Boolean), esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = words.map(w => new RegExp(esc(w) + '(?!\\p{M})', 'u'));   // "phô" không khớp "phổ" (thêm dấu thanh)
+  const re = words.map(w => new RegExp('(^|[^\\p{L}\\p{M}\\p{N}])' + esc(w) + '(?!\\p{M})', 'u'));   // đầu từ; "phô" không khớp "phổ" (thêm dấu thanh)
   const en = words.map(w => new RegExp(`(^|[^\\p{L}])${esc(unaccent(w))}(?![\\p{L}\\p{M}])`, 'u'));   // tên tiếng Anh: khớp nguyên từ ("tôm" ≠ Tomato)
   const hit = list.filter(p => {
-    const t = `${p.name} ${p.name_vi ?? ''}`, v = vn(t), plain = t.normalize('NFC').toLowerCase();
+    const t = `${p.name} ${p.name_vi ?? ''}`, v = vn(t), plain = (p.name_vi ? p.name : t).normalize('NFC').toLowerCase();   // khớp kiểu tiếng Anh chỉ trên tên gốc: "quế" không ra "Bánh que"
     return words.every((w, i) => unaccent(w) === w || re[i].test(v) || en[i].test(plain));
   });
   return hit.length ? hit : list;

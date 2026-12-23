@@ -5,7 +5,7 @@
 // Nhập file, sửa điều khoản, sửa sản phẩm, gắn mã vạch vẫn cần mạng.
 import { useEffect, useState } from 'react';
 import { supabase } from '../supabase.ts';
-import { unaccent } from './cadencia.ts';
+import { searchWords, unaccent, wordsHit } from './cadencia.ts';
 import type { Product, Shelf } from './db.ts';
 import type { Term } from './action.ts';
 
@@ -146,8 +146,8 @@ export async function localPriceByCode(raw: string): Promise<LocalPrice | null> 
 export async function localPriceSearch(q: string, limit = 1000): Promise<LocalPrice[]> {
   const { items } = await prices();
   if (!items.length) throw new Error(NO_PRICES);
-  const words = unaccent(q.trim()).split(/\s+/).filter(Boolean), ax = q.trim().toUpperCase();
-  return items.filter(p => p.ax_code.toUpperCase().startsWith(ax) || words.every(w => p.s.includes(w))).slice(0, limit);
+  const words = searchWords(q), ax = q.trim().toUpperCase();
+  return items.filter(p => p.ax_code.toUpperCase().startsWith(ax) || (words.length > 0 && wordsHit(p.s, words))).slice(0, limit);
 }
 
 // Gợi ý hộp quà: danh mục quầy + bảng giá chung lưu trên máy, các lô đang theo dõi (để né hàng gần hạn), món cả quầy đã ẩn.
@@ -176,8 +176,8 @@ export async function localFindByCode(raw: string): Promise<Product | null> {
 export async function localSearch(q: string, limit = 50): Promise<Product[]> {
   const { products } = await local();
   if (!products.length) throw new Error(NO_SNAPSHOT);
-  const words = unaccent(q.trim()).split(/\s+/).filter(Boolean), ax = q.trim().toUpperCase();
-  return products.filter(p => (p.ax_code ?? '').toUpperCase().startsWith(ax) || words.every(w => ((p as any).name_search ?? unaccent(p.name)).includes(w)))
+  const words = searchWords(q), ax = q.trim().toUpperCase();
+  return products.filter(p => (p.ax_code ?? '').toUpperCase().startsWith(ax) || (words.length > 0 && wordsHit((p as any).name_search ?? unaccent(p.name), words)))
     .sort((a, b) => Number(b.active) - Number(a.active)).slice(0, limit);
 }
 // Danh sách NCC và sản phẩm theo NCC lấy từ bản sao trên máy (khi mất mạng).

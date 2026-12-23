@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase, canWrite, type Member } from '../supabase.ts';
 import { adoptPriceItem, findByCode, pname, listVendors, priceByCode, priceSearch, searchByCode, searchProducts, useTerms, vendorProducts, type PriceItem, type Product, type Vendor } from '../lib/db.ts';
-import { unaccent } from '../lib/cadencia.ts';
+import { byAccent, unaccent } from '../lib/cadencia.ts';
 import ProductInfo, { PriceRow, ProductRow } from '../components/ProductInfo.tsx';
 import BatchList from '../components/BatchList.tsx';
 import Icon from '../components/Icon.tsx';
@@ -144,6 +144,7 @@ export default function Products({ member, onAdd, rev }: { member: Member; onAdd
         </div>
       )}
       {err && <p className="msg bad">{err}</p>}
+      {rows?.length && unaccent(q.trim()) !== q.trim().toLowerCase() && byAccent(rows, q.trim()) === rows ? <p className="note">Không có món đúng dấu “{q.trim()}”. Món gần đúng:</p> : null}
       {rows == null && !vendor && cat?.length ? <Catalog ps={cat} inStock={inStock} setInStock={v => { setInStock(v); setMore(PAGE); }} more={more} setMore={setMore} openP={p => { setOpen(p); scrollTo(0, 0); }} /> : null}
       {rows != null && px.length > 0 && (
         <>

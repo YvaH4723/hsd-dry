@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../supabase.ts';
-import { byAccent, unaccent } from './cadencia.ts';
+import { byAccent, searchWords, unaccent } from './cadencia.ts';
 import { saveTerms, auditOffline, codeVariants, fetchAll, isNet, localAddCodes, localPriceByCode, localPriceSearch, localByVendor, localFindByCode, localSearch, localShelves, localTerms, localVendors } from './offline.ts';
 export { BATCH_COLS, codeVariants, fetchAll } from './offline.ts';
 
@@ -73,7 +73,7 @@ async function priceByCodeNet(store: string, code: string): Promise<PriceItem | 
   return (ok(r) as PriceItem[] | null)?.[0] ?? null;
 }
 export async function priceSearch(store: string, q: string, limit = 20): Promise<PriceItem[]> {
-  const s = q.trim().replace(/[,()*%"\\]/g, ' ').trim(), words = unaccent(s).split(/\s+/).filter(Boolean);
+  const s = q.trim().replace(/[,()*%"\\]/g, ' ').trim(), words = searchWords(s);
   if (!words.length) return [];
   if (/^\d{6,14}$/.test(s)) { const p = await priceByCode(store, s); return p ? [p] : []; }
   try { return await priceSearchNet(store, s, words, limit); }
@@ -84,7 +84,7 @@ export async function priceSearch(store: string, q: string, limit = 20): Promise
   }
 }
 async function priceSearchNet(store: string, s: string, words: string[], limit: number): Promise<PriceItem[]> {
-  const byName = words.map(w => `name_search.ilike.*${w}*`).join(',');
+  const byName = words.map(w => `name_search.imatch.\\m${w}`).join(',');   // \m: đầu từ (xem searchWords)
   const accented = unaccent(s) !== s.toLowerCase();
   const r = await supabase.from('price_items').select(PRICE_COLS).eq('store_id', store).or(`and(${byName}),ax_code.ilike.${words[0]}*`).order('name')
     .limit(accented ? 1000 : limit).abortSignal(AbortSignal.timeout(8000));
@@ -108,9 +108,9 @@ export async function searchByCode(store: string, code: string): Promise<Res> {
 // Tìm theo tên (Việt hoặc gốc, không dấu, từ nào trước cũng được) hoặc đầu mã AX.
 export async function searchProducts(store: string, q: string, limit = 50, vendorId?: string): Promise<Res> {
   const s = q.trim().replace(/[,()*%"\\]/g, ' ').trim();
-  const words = unaccent(s).split(/\s+/).filter(Boolean);
+  const words = searchWords(s);
   if (!words.length) return { data: [], error: null };
-  const byName = words.map(w => `name_search.ilike.*${w}*`).join(',');
+  const byName = words.map(w => `name_search.imatch.\\m${w}`).join(',');   // \m: đầu từ (xem searchWords)
   let qb = supabase.from('products').select(PRODUCT_COLS).eq('store_id', store).is('deleted_at', null);
   if (vendorId) qb = qb.eq('vendor_id', vendorId);
   const accented = unaccent(s) !== s.toLowerCase(), n = accented ? 1000 : limit;   // gõ có dấu: lấy rộng rồi lọc đúng dấu
