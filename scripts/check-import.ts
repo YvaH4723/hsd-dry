@@ -495,7 +495,7 @@ const [cadPath, conPath] = process.argv.slice(2);
       { 'Product ID': 'F3', 'Product Name': 'Y', 'Product Name Vi Price Tag': null, 'Product Name Vi E Invoice': 'Tên hoá đơn' },
     ]);
     assert.deepEqual([...mv], [['H101111', "Giấy E'Mos 180 Tờ"], ['F3', 'Tên hoá đơn']]);
-    const { masterPrices } = await import('../src/lib/cadencia.ts');
+    const { isDry, masterPrices, notDryCat } = await import('../src/lib/cadencia.ts');
     const base = { 'Category Name Level 1': '1 - FOOD', 'Category Name Level 2': '101 - DRY FOOD', 'Category Name Level 3': '10101 - SWEET GROCERY', 'Is Blocked On Pos': 'Not Blocked On POS', 'Hanoi Sales Unit Id': 'PCS' };
     const mp = masterPrices([
       { ...base, 'Product ID': 'F200602', 'Product Name': 'Tai Tai five mix nut (190g)', 'Hanoi Sales Price': 60000.0000001, 'Product Barcode': '8935149551002' },
@@ -507,6 +507,19 @@ const [cadPath, conPath] = process.argv.slice(2);
     ]);
     assert.deepEqual(mp.map(x => [x.ax_code, x.price, x.unit, x.category]), [['F200602', 60000, null, 'SWEET GROCERY'], ['F4', 900, 'G', 'SWEET GROCERY']]);
     assert.ok(mp[1].codes.includes('0036000291452'));
+    // Hàng của quầy có mã vạch: giữ cả món đã ngừng, bị khóa POS, chưa có giá (ghi 0) để quét là ra. Quầy khác thì vẫn bỏ.
+    const code = { 'Product Barcode': '5000111041836' };
+    assert.deepEqual(masterPrices([
+      { ...base, ...code, 'Product ID': 'F5', 'Product Name': 'Ngừng', 'Hanoi Sales Price': 169000, 'Purchasing Status': 'Discontinued' },
+      { ...base, ...code, 'Product ID': 'F6', 'Product Name': 'Khóa', 'Hanoi Sales Price': 5, 'Is Blocked On Pos': 'Blocked On POS' },
+      { ...base, ...code, 'Product ID': 'H6', 'Product Name': 'Chưa giá', 'Hanoi Sales Price': null, 'Category Name Level 1': '3 - DHP', 'Category Name Level 2': '303 - PERFUME' },
+      { ...base, ...code, 'Product ID': 'W6', 'Product Name': 'Rượu', 'Hanoi Sales Price': null, 'Category Name Level 1': '2 - BEVERAGE', 'Category Name Level 2': '201 - ALCOHOL AND SPIRITS' },
+      { ...base, ...code, 'Product ID': 'F7', 'Product Name': 'Phô mai', 'Hanoi Sales Price': 5, 'Category Name Level 2': '102 - FRESH FOOD' },
+    ]).map(x => [x.ax_code, x.price]), [['F5', 169000], ['F6', 5], ['H6', 0]]);
+    // Phạm vi quầy chốt 15/12: Paseo (DHP), đồ nhà 402 là của quầy; hộp quà 401, nước uống, hàng tươi thì không.
+    assert.deepEqual([['1 - FOOD', '101 - DRY FOOD'], ['3 - DHP', '302 - HYGIENE'], ['4 - NON FOOD', '402 - HOMELINE'], ['4 - NON FOOD', '401 - HAMPER/ BOX/ BAG'], ['2 - BEVERAGE', '202 - NON ALCOHOL'], ['1 - FOOD', '102 - FRESH FOOD']]
+      .map(([a, b]) => isDry(a, b)), [true, true, true, false, false, false]);
+    assert.deepEqual(['WINE', 'STILL SOFT DRINK', 'HAMPER BOX', 'PERMANENT BAG', 'SALTY GROCERY', 'TISSUE', 'HOUSEWARE', null].map(notDryCat), [true, true, true, true, false, false, false, false]);
     const { classify, orderFile, vendorHints } = await import('../src/lib/order.ts');
     assert.equal(orderFile('Công Ty Cổ Phần Hồ Tiêu Việt', 'LS0843', '20261213'), 'Ho-Tieu-Viet-LS0843-dat-hang-20261213.xlsx');
     assert.equal(orderFile('Cty TNHH Sản Xuất & Thương Mại Hato', 'LS2006', '20261213'), 'Hato-LS2006-dat-hang-20261213.xlsx');

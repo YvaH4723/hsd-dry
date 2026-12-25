@@ -144,23 +144,32 @@ export const masterVi = (rows: Record<string, unknown>[]) => {
   return out;
 };
 
+// Hàng thuộc quầy (chủ dự án chốt 15/12): Dry Food 101, cả nhóm 3 - DHP, đồ nhà 402.
+// Không thuộc quầy: nước uống, hàng tươi (rau củ quả, thịt, phô mai…), cả nhóm 401 (hộp quà, túi).
+export const isDry = (l1: string, l2: string) => /^3 - /.test(l1) || /^(101|402)\b/.test(l2);
+// Bảng giá chỉ lưu tên nhóm cấp 3: nhận ra nước uống, hộp quà, túi theo tên. Tên lạ thì coi như của quầy (thà cho qua còn hơn chặn nhầm).
+export const notDryCat = (cat: string | null | undefined) =>
+  /^(BEER|CIDER|SPIRITS|WINE|CHAMPAGNE|WATER|SYRUP|JUICE|CARBONATED SOFT DRINK|STILL SOFT DRINK|HAM & CHEESE BOX|(HAMPER|MOONCAKE|PERMANENT) \w+)$/i.test((cat ?? '').trim());
+
 // Master Data: dòng tra giá cho cả cửa hàng. Bỏ hàng tươi (102 - FRESH FOOD: rau củ quả, thịt, hải sản, sữa mát, đông lạnh, bánh mì, đồ nguội),
 // nhóm không bán (POSM, thiết bị, hàng dùng nội bộ…), món bị khóa trên POS và món chưa có giá Hà Nội.
+// Riêng hàng của quầy có mã vạch thì luôn giữ (kể cả đã ngừng nhập, bị khóa, chưa có giá) để quét là ra; chưa có giá thì ghi 0.
 const SELL = /^[1-5] - /;
 export const masterPrices = (rows: Record<string, unknown>[]) => {
   const out = new Map<string, { ax_code: string; name: string; name_vi: string | null; name_search: string; price: number; unit: string | null; category: string | null; codes: string[] }>();
   for (const r of rows) {
     const ax = String(r['Product ID'] ?? '').trim().toUpperCase(), price = Math.round(Number(String(r['Hanoi Sales Price'] ?? '').replace(/[\s,]/g, '')) || 0);   // "125,000" dạng chữ
-    if (!ax || price <= 0 || !SELL.test(String(r['Category Name Level 1'] ?? '')) || String(r['Category Name Level 2'] ?? '').startsWith('102 ')
-      || /^blocked/i.test(String(r['Is Blocked On Pos'] ?? ''))) continue;
+    const l1 = String(r['Category Name Level 1'] ?? ''), l2 = String(r['Category Name Level 2'] ?? ''), codes = barcodesOf(r['Product Barcode']);
+    if (!ax || !SELL.test(l1) || l2.startsWith('102 ')) continue;
+    if ((price <= 0 || /^blocked/i.test(String(r['Is Blocked On Pos'] ?? ''))) && !(codes.length && isDry(l1, l2))) continue;
     const name = String(r['Product Name'] ?? '').trim(), vi = String(r['Product Name Vi Price Tag'] || '').normalize('NFC').trim();
     const name_vi = vi && !/^(invalid|na|n\/a)$/i.test(vi) && vi.toLowerCase() !== name.toLowerCase() ? vi : null;
     const unit = String(r['Hanoi Sales Unit Id'] ?? '').trim().toUpperCase();
     out.set(ax, {
-      ax_code: ax, name, name_vi, name_search: unaccent(`${name_vi ?? ''} ${name}`), price,
+      ax_code: ax, name, name_vi, name_search: unaccent(`${name_vi ?? ''} ${name}`), price: Math.max(0, price),
       unit: unit && unit !== 'PCS' ? unit : null,
       category: String(r['Category Name Level 3'] ?? '').replace(/^\d+ - /, '') || null,
-      codes: barcodesOf(r['Product Barcode']),
+      codes,
     });
   }
   return [...out.values()];

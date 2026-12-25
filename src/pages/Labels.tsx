@@ -1,8 +1,11 @@
 // In biển tên (kiểu máy PDA): quét sản phẩm cần in biển, bấm xác nhận để thêm vào danh sách chung của cả nhóm.
+// Món chưa có trong danh mục quầy mà có trong bảng giá chung (hàng ngừng nhập…): hiện tên, giá, bấm một nút là vào danh mục và thêm biển.
 // Quét lại món đã có: cộng 1 biển. Xuất Excel 3 cột (mã sản phẩm, tên, số lượng biển) cho phần mềm in.
 import { useEffect, useRef, useState } from 'react';
 import { supabase, canWrite, type Member } from '../supabase.ts';
-import { findByCode, pname, searchProducts, type Product } from '../lib/db.ts';
+import { adoptPriceItem, findByCode, money, pname, priceByCode, priceSearch, searchProducts, type PriceItem, type Product } from '../lib/db.ts';
+import { notDryCat } from '../lib/cadencia.ts';
+import { stockText } from '../lib/forecast.ts';
 import { isNet } from '../lib/offline.ts';
 import Scanner from '../components/Scanner.tsx';
 import Icon from '../components/Icon.tsx';
@@ -15,6 +18,8 @@ type Sort = 'time' | 'name' | 'ax';
 const SORT_KEY = 'hsd.label-sort';
 const SEL = 'id,product_id,qty,created_at,updated_at,products(name,name_vi,ax_code)';
 const nm = (l: Label) => l.products ? pname(l.products as Product) : '';
+const LIMIT = 20;
+const priceNote = (x: PriceItem) => [x.ax_code, x.price ? money(x.price) : 'Chưa có giá', stockText(x)?.text].filter(Boolean).join(' · ');
 const errText = (e: any) => isNet(e) ? 'Đang mất mạng: danh sách in biển cần có mạng.' : 'Lỗi: ' + e.message;
 
 export default function Labels({ member }: { member: Member }) {
@@ -25,6 +30,8 @@ export default function Labels({ member }: { member: Member }) {
   const [unknown, setUnknown] = useState('');
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<Product[] | null>(null);
+  const [price, setPrice] = useState<PriceItem | null>(null);        // món chỉ có trong bảng giá chung
+  const [more, setMore] = useState<PriceItem[]>([]);                 // kết quả tìm trong bảng giá chung
   const [msg, setMsg] = useState<{ text: string; tone?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const seq = useRef(0), timer = useRef(0);
@@ -41,41 +48,57 @@ export default function Labels({ member }: { member: Member }) {
     return () => document.removeEventListener('visibilitychange', f);
   }, [store]);
 
-  const reset = () => { setFound(null); setUnknown(''); setQ(''); setHits(null); };
+  const reset = () => { setFound(null); setPrice(null); setUnknown(''); setQ(''); setHits(null); setMore([]); };
   async function onCode(code: string) {
     const n = ++seq.current;
     reset(); setMsg({ text: 'Đang tìm ' + code + '…' });
     try {
       const p = await findByCode(store, code);
+      const x = p ? null : await priceByCode(store, code);
       if (n !== seq.current) return;
       setMsg(null);
       if (p) return setFound(p);
+      if (x) return setPrice(x);
       if (/^\d{6,14}$/.test(code)) return setUnknown(code);              // mã vạch lạ: tìm sản phẩm để gắn
       setQ(code); search(code);
     } catch (e: any) { if (n === seq.current) setMsg({ text: errText(e), tone: 'bad' }); }
   }
   async function search(v: string) {
     const n = ++seq.current;
-    if (v.trim().length < 2) return setHits(null);
-    const { data, error } = await searchProducts(store, v, 20);
+    if (v.trim().length < 2) { setHits(null); return setMore([]); }
+    const [{ data, error }, px] = await Promise.all([searchProducts(store, v, LIMIT), priceSearch(store, v, 50).catch(() => [])]);
     if (n !== seq.current) return;
     setMsg(error ? { text: error.message, tone: 'bad' } : null);
+    const have = new Set(data.map(p => p.ax_code?.toUpperCase()));
     setHits(data);
+    // Danh mục còn món chưa hiện hết thì chưa biết món nào trùng: gõ thêm chữ mới hiện phần bảng giá.
+    setMore(data.length < LIMIT ? px.filter(x => !have.has(x.ax_code.toUpperCase()) && !notDryCat(x.category)).slice(0, LIMIT) : []);
   }
   const type = (v: string) => { setQ(v); clearTimeout(timer.current); timer.current = window.setTimeout(() => search(v), 250); };
 
   async function pick(p: Product) {
-    if (!unknown) { setFound(p); setQ(''); setHits(null); return; }
+    if (!unknown) { reset(); return setFound(p); }
     if (!await confirmAttach(p, unknown)) return;
     setBusy(true);
     const r = await attachCode(store, p, unknown).finally(() => setBusy(false));
     if (!r.codes) return setMsg({ text: r.error!, tone: 'bad' });
     setMsg({ text: `Đã gắn mã ${unknown}. Lần sau quét là ra.`, tone: 'ok' });
-    setUnknown(''); setQ(''); setHits(null); setFound(p);
+    reset(); setFound(p);
   }
 
-  async function add() {
-    if (!found) return;
+  // Đưa món từ bảng giá chung vào danh mục quầy (gắn luôn mã vừa quét nếu mã đó chưa có) rồi thêm biển.
+  async function adopt() {
+    if (!price) return;
+    setBusy(true);
+    try {
+      const p = await adoptPriceItem(store, price.ax_code, unknown || undefined);
+      reset(); setFound(p);                                          // thêm biển lỗi thì món vẫn ở đây, bấm lại được
+      await add(p);
+    } catch (e: any) { setMsg({ text: errText(e), tone: 'bad' }); }
+    finally { setBusy(false); }
+  }
+
+  async function add(found: Product) {
     setBusy(true);
     try {
       const { data, error } = await supabase.rpc('label_add', { p_store: store, p_product: found.id });
@@ -152,14 +175,37 @@ export default function Labels({ member }: { member: Member }) {
       {write && <>
         <Scanner onCode={onCode} />
         {msg && <p className={`msg ${msg.tone ?? ''}`} role="status">{msg.text}</p>}
-        {(unknown || q) && !found && (
+        {price && (
+          <div className="panel stack">
+            <div><b>{pname(price)}</b><div className="note num">{priceNote(price)}</div></div>
+            {notDryCat(price.category)
+              ? <p className="note warn">Món này không thuộc quầy mình (nhóm {price.category}) nên không thêm biển.</p>
+              : <p className="note">Chưa có trong danh mục quầy, chỉ có trong bảng giá chung (hay gặp ở hàng đã ngừng nhập).</p>}
+            {unknown && <p className="note warn">Mã <b className="num">{unknown}</b> sẽ được gắn cho món này. So tên, vị, dung tích trên bao bì trước khi bấm.</p>}
+            {!notDryCat(price.category) && <button className="pri block" disabled={busy} onClick={adopt}>Đưa vào danh mục và thêm biển</button>}
+            <button className="block" disabled={busy} onClick={() => setPrice(null)}>Bỏ qua</button>
+          </div>
+        )}
+        {(unknown || q) && !found && !price && (
           <>
-            {unknown && <p className="note warn">Chưa có mã <b className="num">{unknown}</b> trong danh mục. Tìm đúng sản phẩm để gắn mã này:</p>}
+            {unknown && <p className="note warn">Chưa có mã <b className="num">{unknown}</b> trong danh mục và bảng giá. Tìm đúng sản phẩm để gắn mã này:</p>}
             <div className="search"><Icon name="search" size={18} />
               <input aria-label="Tìm sản phẩm" placeholder="Tên sản phẩm hoặc mã AX" value={q} onChange={e => type(e.target.value)} />
             </div>
-            {hits && !hits.length && <p className="note">Không tìm thấy “{q.trim()}”.</p>}
+            {hits && !hits.length && !more.length && <p className="note">Không tìm thấy “{q.trim()}”. Món mới hẳn: vào Thêm lô để tạo.</p>}
             {hits && hits.length > 0 && <div className="list">{hits.map(p => <ProductRow key={p.id} p={p} onClick={() => !busy && pick(p)} />)}</div>}
+            {hits?.length === LIMIT && <p className="note">Còn nhiều món khác, gõ thêm chữ để lọc.</p>}
+            {more.length > 0 && <>
+              <p className="note">Chưa có trong danh mục quầy (từ bảng giá chung):</p>
+              <div className="list">{more.map(x => (
+                <div className="li" key={x.ax_code}>
+                  <button className="li-main" onClick={() => !busy && setPrice(x)}>
+                    <div className="grow"><div className="lot-name">{pname(x)}</div><div className="note num">{priceNote(x)}</div></div>
+                    <Icon name="chev" size={18} />
+                  </button>
+                </div>
+              ))}</div>
+            </>}
           </>
         )}
         {found && (
@@ -168,7 +214,7 @@ export default function Labels({ member }: { member: Member }) {
             {inList && <p className="note">Đã có trong danh sách ({inList.qty} biển). Xác nhận sẽ cộng thêm 1.</p>}
             {!found.ax_code && <p className="note warn">Sản phẩm này chưa có mã AX: file xuất sẽ để trống cột mã.</p>}
             <div className="grid2">
-              <button className="pri" disabled={busy} onClick={add}>{inList ? 'Cộng thêm 1 biển' : 'Xác nhận thêm'}</button>
+              <button className="pri" disabled={busy} onClick={() => add(found)}>{inList ? 'Cộng thêm 1 biển' : 'Xác nhận thêm'}</button>
               <button disabled={busy} onClick={() => setFound(null)}>Bỏ qua</button>
             </div>
           </div>

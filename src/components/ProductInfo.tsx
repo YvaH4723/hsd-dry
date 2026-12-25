@@ -57,7 +57,7 @@ export function ProductRow({ p, onClick }: { p: Product; onClick: () => void }) 
         <div className="grow">
           <div className="lot-name">{pname(p)}</div>
           {p.name_vi && <div className="note">{p.name}</div>}
-          <div className="note num">{[p.ax_code, p.brand, money(p.price)].filter(Boolean).join(' · ')}</div>
+          <div className="note num">{[p.ax_code, p.brand, p.price ? money(p.price) : ''].filter(Boolean).join(' · ')}</div>
           <div className="note">NCC: {vendorText(p)}{!p.active && <span className="warn"> · không có trong Cadencia{Number(p.stock_qty) > 0 ? ', vẫn còn tồn' : ''}</span>}</div>
         </div>
         {(p.stock_qty != null || p.active) && <StockBadge p={p} />}
@@ -142,7 +142,7 @@ export default function ProductInfo({ p, member, terms, onChange }: { p: Product
         </div>
       )}
       <div className="row" style={{ flexWrap: 'wrap' }}>
-        {p.price == null ? <span className="note">Chưa có giá</span> : <span className="pi-price num">{money(p.price)}</span>}
+        {!p.price ? <span className="note">Chưa có giá</span> : <span className="pi-price num">{money(p.price)}</span>}
         {!p.active && <span className="pill warn">Không có trong Cadencia</span>}
       </div>
       <dl className="facts">
@@ -184,7 +184,7 @@ export function PriceRow({ x }: { x: PriceItem }) {
         <div className="note num">{[x.ax_code, x.category].filter(Boolean).join(' · ')}</div>
       </div>
       <div style={{ padding: '0 14px', whiteSpace: 'nowrap', textAlign: 'right' }}>
-        <div className="pi-price num">{money(x.price)}{x.unit ? <span className="note"> /{x.unit.toLowerCase()}</span> : null}</div>
+        <div className="pi-price num">{x.price ? money(x.price) : <span className="note">Chưa có giá</span>}{x.price && x.unit ? <span className="note"> /{x.unit.toLowerCase()}</span> : null}</div>
         {st && <div className="note num"><span className={'stk' + (st.out ? ' out' : '')}>{st.text}</span></div>}
       </div>
     </div>

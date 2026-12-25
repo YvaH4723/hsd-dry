@@ -1,8 +1,8 @@
 // Nhập tồn kho từ 2 kiểu file xuất của D365:
 // - "On-hand inventory" (cột Item number, Warehouse, Physical inventory): đủ hàng của một cửa hàng, KHÔNG có nhóm hàng.
 // - "Stock On Hand" (cột Product ID, Warehouse ID, Category Name Level 1-8): có nhóm hàng, hay bị cắt khi xuất nhiều kho.
-// Đọc hàng mọi quầy; hàng quầy Dry = Dry Food (nhóm 101) và Non-Food (xem `mine`). Quầy khác chỉ ghi tồn vào bảng giá chung.
-import { unaccent } from './cadencia.ts';
+// Đọc hàng mọi quầy; hàng quầy Dry theo `isDry` (cadencia.ts), xem thêm `mine`. Quầy khác chỉ ghi tồn vào bảng giá chung.
+import { isDry, unaccent } from './cadencia.ts';
 
 export const STOCK_COLS = ['Item number', 'Product ID'];
 // dry: true/false khi file có nhóm hàng; null khi không có (app tự xét theo danh mục đang có).
@@ -12,8 +12,6 @@ export interface Known { active: boolean; dept_group: string | null; deleted_at?
 
 const txt = (v: unknown) => String(v ?? '').trim();
 const name = (v: unknown) => txt(v).replace(/^\d+\s*-\s*/, '');                  // "10101 - SWEET GROCERY" → "SWEET GROCERY"
-export const isDry = (l1: string, l2: string) =>
-  /^101\b/.test(l2) || (/NON[\s-]?FOOD|HPC|HOUSEHOLD|PERSONAL CARE|HEALTH.*BEAUTY/i.test(l1) && !/CASHIER|LOUNGE/i.test(l2));
 // Mã AX hàng không thực phẩm (H hóa mỹ phẩm, đồ nhà; C, E, O hàng gia dụng, pin…) thuộc quầy Dry. F/B/W/N… không đoán được.
 export const NONFOOD_AX = /^[HCEO]/;
 

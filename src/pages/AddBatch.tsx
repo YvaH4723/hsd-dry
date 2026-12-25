@@ -68,7 +68,9 @@ export default function AddBatch({ member, initial }: { member: Member; initial?
         setMsg(null); setProduct(null); setPriceHit(x); setUnknown(code); setQ(''); setHits(null);
         return;
       }
-      setMsg(null); setProduct(null); setPriceHit(null);
+      const x = await priceByCode(store, code).catch(() => null);                          // gõ đúng mã AX của món chỉ có trong bảng giá
+      if (n !== seq.current) return;
+      setMsg(null); setProduct(null); setPriceHit(x);
       setUnknown(''); setQ(code); search(code);                                            // gõ tên / một phần mã AX
     } catch (e: any) { if (n === seq.current) setMsg({ text: e.message, tone: 'bad' }); }
   }
@@ -81,7 +83,7 @@ export default function AddBatch({ member, initial }: { member: Member; initial?
     setMsg(error ? { text: error.message, tone: 'bad' } : null);
     setHits(data);
   }
-  const type = (v: string) => { setQ(v); clearTimeout(timer.current); timer.current = window.setTimeout(() => search(v), 250); };
+  const type = (v: string) => { setQ(v); if (!unknown) setPriceHit(null); clearTimeout(timer.current); timer.current = window.setTimeout(() => search(v), 250); };
 
   // Mã chưa có trong danh mục: chọn đúng sản phẩm để gắn mã, lần sau quét là ra.
   async function attach(p: Product) {
@@ -148,24 +150,24 @@ export default function AddBatch({ member, initial }: { member: Member; initial?
 
       {(unknown || q) && !product && (
         <>
-          {unknown && priceHit && (
+          {priceHit && (
             <>
               <p className="note">Món này chưa có trong danh mục quầy (chỉ có trong bảng giá):</p>
               <div className="list"><PriceRow x={priceHit} /></div>
               <button className="pri block" disabled={busy} onClick={async () => {
                 setBusy(true);
-                try { const p = await adoptPriceItem(store, priceHit.ax_code, unknown); setPriceHit(null); choose(p); setMsg({ text: `Đã đưa "${pname(p)}" vào danh mục. Nhập HSD rồi lưu.`, tone: 'ok' }); }
+                try { const p = await adoptPriceItem(store, priceHit.ax_code, unknown || undefined); setPriceHit(null); choose(p); setMsg({ text: `Đã đưa "${pname(p)}" vào danh mục. Nhập HSD rồi lưu.`, tone: 'ok' }); }
                 catch (e: any) { setMsg({ text: isNet(e) ? 'Đang mất mạng: đưa món vào danh mục cần có mạng.' : (e?.message ?? String(e)), tone: 'bad' }); }
                 finally { setBusy(false); }
               }}><Icon name="plus" size={18} />Đưa vào danh mục và thêm lô</button>
-              <p className="note">Hoặc nếu đây là món đã có trong danh mục nhưng thiếu mã, tìm đúng sản phẩm để gắn mã <b className="num">{unknown}</b>:</p>
+              {unknown && <p className="note">Hoặc nếu đây là món đã có trong danh mục nhưng thiếu mã, tìm đúng sản phẩm để gắn mã <b className="num">{unknown}</b>:</p>}
             </>
           )}
           {unknown && !priceHit && <p className="note warn">Chưa có mã <b className="num">{unknown}</b> trong danh mục. Tìm đúng sản phẩm để gắn mã này:</p>}
           <div className="search"><Icon name="search" size={18} />
             <input aria-label="Tìm sản phẩm" placeholder="Tên sản phẩm hoặc mã AX" value={q} onChange={e => type(e.target.value)} />
           </div>
-          {hits && !hits.length && <p className="note">Không tìm thấy “{q.trim()}”.</p>}
+          {hits && !hits.length && !(priceHit && !unknown) && <p className="note">Không tìm thấy “{q.trim()}”.</p>}
           {hits && hits.length > 0 && <div className="list">{hits.map(p => <ProductRow key={p.id} p={p} onClick={() => unknown ? !busy && attach(p) : choose(p)} />)}</div>}
           {unknown && (member.role === 'admin'
             ? <NewProduct store={store} code={unknown} name={q} created={p => { choose(p); setMsg({ text: `Đã tạo sản phẩm và gắn mã ${unknown}. Lần sau quét là ra.`, tone: 'ok' }); }} />
